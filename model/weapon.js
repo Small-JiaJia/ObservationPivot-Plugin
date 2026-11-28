@@ -111,9 +111,25 @@ export function formatNum (n) {
   return v >= 10000 ? `${Math.round(v / 10000)}万` : String(v)
 }
 
+/**
+ * 材料格列数：挑一个能整除数量的列数，别让最后一行空出半排。
+ *
+ * 武器升级材料一般是 12 个（6 种 ×2 阶），4 列正好 3 行铺满，
+ * 比原来 6 列 2 行更能把竖向空间用起来。
+ * 数量不是 12 时按 5/4/3/2 依次试，都除不尽就用 4 列（最后一行不满但也不难看）。
+ */
+export function matColumns (n = 0) {
+  if (!n) return 4
+  if (n % 4 === 0) return 4
+  if (n % 6 === 0) return 6
+  if (n % 5 === 0) return 5
+  if (n % 3 === 0) return 3
+  if (n % 2 === 0) return 4
+  return n <= 6 ? n : 4
+}
+
 /** 按突破材料名称匹配秘境开放日，配置见 weapon.domainDays */
-export function materialDays (mats = [], table = {}) {
-  for (const [days, series] of Object.entries(table || {})) {
+export function materialDays (mats = [], table = {}) {  for (const [days, series] of Object.entries(table || {})) {
     if ((series || []).some(k => k && mats.some(m => m.name.includes(k)))) return days
   }
   return ''

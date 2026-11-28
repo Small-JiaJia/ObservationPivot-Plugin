@@ -233,6 +233,12 @@
   /* ── 材料 ─────────────────────── */
   .block { padding: 13px 22px 15px; }
   .grid { display: grid; grid-template-columns: repeat(6, 1fr); justify-items: center; row-gap: 14px; margin-top: 13px; }
+  /* 材料框是右栏最后一块时撑满剩余高度，材料格跟着放大把空间用掉，
+     而不是留一堆空白。上限 116px，别大到显得笨重 */
+  /* 材料格列数由 Node 侧按数量算好（matCols）：12 个走 4 列×3 行，
+     正好把框高铺满；数量不是 12 时挑一个能整除的列数，别留半排空格 */
+  .right > .block.grow > .grid { flex: 1 1 auto; grid-template-columns: repeat(var(--mat-cols, 6), 1fr); align-content: center; row-gap: 18px; }
+  .right > .block.grow .tile { width: 100%; max-width: 116px; height: auto; aspect-ratio: 1 / 1; }
 
   /* 原神物品格：品质渐变底 + 内暗角 + 细白边 */
   .tile { position: relative; width: 82px; height: 82px; border-radius: 9px; overflow: hidden;
@@ -413,7 +419,7 @@
       {{if materials.length}}
       <div class="panel block grow">
         <div class="sec-head"><i class="dm"></i><h2>升级材料</h2><span class="line"></span>{{if days}}<span class="note">{{days}}</span>{{/if}}</div>
-        <div class="grid">
+        <div class="grid" style="--mat-cols: {{matCols || 6}}">
           {{each materials m}}
           <div class="tile r{{m.rarity || 1}}">
             {{if m.img}}<img src="{{m.img}}" referrerpolicy="no-referrer">{{/if}}

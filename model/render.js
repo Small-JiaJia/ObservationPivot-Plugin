@@ -3,7 +3,7 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { getConfig, pluginRoot, pluginName } from './config.js'
 import { sanitizeHtml } from './sanitize.js'
-import { extractWeapon, materialDays } from './weapon.js'
+import { extractWeapon, materialDays, matColumns } from './weapon.js'
 import { extractCharacter } from './character.js'
 import { layoutCard } from './card-layout.js'
 import { monsterStats } from './nanoka.js'
@@ -601,6 +601,9 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
       // 立绘背景星芒按星级取色（五星金 / 四星紫 / 三星及以下蓝），和游戏里一致
       rayId: (weapon.rate || 0) >= 5 ? 'ray5' : (weapon.rate || 0) >= 4 ? 'ray4' : 'ray3',
       materials: (weapon.materials || []).map(m => ({ ...m, img: matIcon(m.name) || m.img })),
+      // 材料列数：按数量选一个能整除的列数，别让最后一行空出半排。
+      // 12 个 → 4 列 3 行（正好铺满）；10 个 → 5 列 2 行；9 个 → 3 列 3 行
+      matCols: matColumns((weapon.materials || []).length),
       days: materialDays(weapon.materials, wc.domainDays),
       obtainWide: String(weapon.obtain || '').length > 6,
       time: '',
