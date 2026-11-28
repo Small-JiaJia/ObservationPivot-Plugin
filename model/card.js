@@ -24,7 +24,7 @@ const starOf = v => {
 const tag = (entry, ...keys) => (entry.tags || []).find(t => keys.includes(t.k))?.v || ''
 
 /** 旧版正文里 obc-tmpl 组件的 data-data（URL 编码的 JSON） */
-export function parseParts (content) {
+function parseParts (content) {
   const out = []
   for (const s of Array.isArray(content?.contents) ? content.contents : []) {
     for (const m of String(s?.text ?? '').matchAll(/data-data="([^"]+)"/g)) {
@@ -51,7 +51,7 @@ const markNums = s => s.replace(NUM_RE, m => `<b>${m}</b>`)
 const splitSentences = s => s.match(/[^。；;]+[。；;]?/g) || [s]
 // 比较时忽略标点差异（「时，仅」和「时仅」是同一句话，原文本身就不统一）
 const normSentence = s => s.replace(/[\s，,、]/g, '')
-export function diffLines (texts) {
+function diffLines (texts) {
   const lists = texts.map(t => splitSentences(String(t || '').trim()))
   const keys = lists.map(l => l.map(normSentence))
   const n = Math.min(...lists.map(l => l.length))

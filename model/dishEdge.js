@@ -98,7 +98,7 @@ function decodePng (buf) {
  * @param {Buffer} buf PNG 内容
  * @returns {string} "rgb(r, g, b)"，失败返回 ''
  */
-export function edgeColor (buf) {
+function edgeColor (buf) {
   try {
     const img = decodePng(buf)
     if (!img) return ''

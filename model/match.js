@@ -78,7 +78,7 @@ export function getVersions (game) {
 }
 
 /** 条目上线版本：按条目所属分类查版本表，查不到返回空字符串 */
-export function versionOf (entry, versions) {
+function versionOf (entry, versions) {
   const t = norm(entry.title)
   for (const [cat, map] of Object.entries(versions || {})) {
     if (entry.path.includes(cat) && map.has(t)) return map.get(t)
@@ -87,7 +87,7 @@ export function versionOf (entry, versions) {
 }
 
 /** 版本号比较：新版本在前，没有版本的排最前（多半是版本表还没收录的新条目） */
-export function compareVersion (a, b) {
+function compareVersion (a, b) {
   if (!a || !b) return (a ? 1 : 0) - (b ? 1 : 0)
   const [x1, y1] = a.split('.').map(Number)
   const [x2, y2] = b.split('.').map(Number)
@@ -180,7 +180,7 @@ export function listCategory (query, index, versions = {}) {
 }
 
 /** 背包条目的道具类型（目录标签「道具类型/xx」），没有返回空字符串 */
-export function itemType (entry) {
+function itemType (entry) {
   return (entry.tags || []).find(t => t.k === '道具类型')?.v || ''
 }
 

@@ -44,7 +44,7 @@ const STAR_WORDS = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5 }
 const ELEMENTS = { 火: '#EF7938', 水: '#4CC2F1', 风: '#72E2C2', 雷: '#D376F0', 草: '#A5C83B', 冰: '#9FD6E3', 岩: '#F0B232' }
 
 /** 从目录标签里挑出星级、元素，其余做成小标签 */
-export function headerTags (tags = []) {
+function headerTags (tags = []) {
   let stars = 0
   let accent = ''
   const chips = []
@@ -66,7 +66,7 @@ export function headerTags (tags = []) {
 }
 
 /** 取出要渲染的分段 */
-export function pickSections (content, r = {}) {
+function pickSections (content, r = {}) {
   let secs = (Array.isArray(content?.contents) ? content.contents : [])
     .filter(s => typeof s?.text === 'string' && s.text.trim())
     .map(s => ({ name: String(s.name ?? '').trim(), text: s.text }))
@@ -90,7 +90,7 @@ const VOID_TAGS = new Set(['img', 'br', 'hr', 'input', 'meta', 'link', 'source',
  * 按顶层元素把一段 HTML 切成块：只在最外层标签闭合处下刀，
  * 表格、列表、图片 paragraph 都是一个整体，不会从中间切断
  */
-export function htmlBlocks (html) {
+function htmlBlocks (html) {
   const s = String(html ?? '')
   const blocks = []
   const re = /<(\/?)([a-zA-Z][\w-]*)[^>]*>/g
@@ -192,7 +192,7 @@ const FIRST_PAGE_HEAD = 210
  * 一段几千字的长文会在段落/表格边界处切成几页（续页标「（续）」），
  * 一整张就超过一页的巨型表格则单独成页，宁可留白也不切断
  */
-export function paginateSections (sections, limit = PAGE_LIMIT) {
+function paginateSections (sections, limit = PAGE_LIMIT) {
   const cost = (html, imgH) => estHeight(html, imgH)
   /** 一段正文装进页面后的实际占高（含 section 外边距和标题） */
   const chunkCost = (html, imgH) => cost(html, imgH) + SEC_OVERHEAD

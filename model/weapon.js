@@ -160,7 +160,7 @@ function section (content, ...keys) {
 }
 
 /** 统一从规范化正文里补齐字段（材料 / 推荐角色 / 背景故事 / 最高级属性） */
-export function enrichWeapon (w, content) {
+function enrichWeapon (w, content) {
   if (!w) return null
   const p = parseSkill(w.skillHtml)
   if (p.name) w.skillName = p.name
@@ -220,7 +220,7 @@ export function extractNewWeapon (page) {
   return isWeapon ? w : null
 }
 
-export function extractOldWeapon (content) {
+function extractOldWeapon (content) {
   const html = (Array.isArray(content?.contents) ? content.contents : [])
     .map(s => s?.text || '')
     .join('')

@@ -14,7 +14,7 @@ const DETAIL_VERSION = 4
  * {"c_25":{"filter":{"text":"[\"星级/五星\",\"元素/火\"]"}}}
  * 解析成 [{ k: '星级', v: '五星' }, ...]；格式不对就返回空数组，不影响查询
  */
-export function parseTags (ext) {
+function parseTags (ext) {
   let obj = ext
   if (typeof ext === 'string') {
     try { obj = JSON.parse(ext) } catch { return [] }
@@ -45,7 +45,7 @@ const topCategory = trail => trail.filter(p => p !== '图鉴')[0]
 const excludedSet = () => new Set((getConfig().excludeCategories || []).map(String))
 
 /** 把目录树摊平成 [{ id, title, path, icon, tags }]；exclude 里的分类整棵子树直接跳过，不进目录 */
-export function buildIndex (roots, exclude = new Set()) {
+function buildIndex (roots, exclude = new Set()) {
   const out = []
   const seen = new Set()
   const walk = (nodes, trail) => {

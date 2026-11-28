@@ -15,9 +15,9 @@ import { normalizeCron, yearMatches } from './cron.js'
 
 const META = 'meta.json'
 
-export const cacheRoot = game => path.join(dataRoot, game, 'Atlas')
+const cacheRoot = game => path.join(dataRoot, game, 'Atlas')
 
-export const cacheEnabled = () => getConfig().imageCache !== false
+const cacheEnabled = () => getConfig().imageCache !== false
 
 /** 文件夹名：去掉文件系统不允许的字符 */
 const safeName = s => String(s ?? '').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/^\.+/, '_').trim().slice(0, 80) || '_'
