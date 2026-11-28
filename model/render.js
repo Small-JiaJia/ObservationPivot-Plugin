@@ -587,7 +587,6 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
   if (weapon) {
     tplFile = WTPL
     const wc = cfg.weapon || {}
-    const chars = weapon.characters || []
     // 武器名用汉仪文黑（原神 UI 用的就是这一系），本机没有该文件时模板会回退系统字体
     const fontFile = path.resolve(process.cwd(), 'resources/common/font/HYWH-65W.woff')
     view = {
@@ -596,7 +595,6 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
       // 双主题：parchment（羊皮纸+暗金）/ azure（蓝白），配置留空即随机
       skin: pickSkin(wc.skin),
       ...weaponArt(weapon, wc.artDir),
-      characters: chars.slice(0, 6),
       width: SIZE.weapon[0],
       height: SIZE.weapon[1],
       stars: Array.from({ length: Math.min(weapon.rate || 0, 5) }, (_, i) => i),
@@ -605,7 +603,6 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
       materials: (weapon.materials || []).map(m => ({ ...m, img: matIcon(m.name) || m.img })),
       days: materialDays(weapon.materials, wc.domainDays),
       obtainWide: String(weapon.obtain || '').length > 6,
-      blanks: Array.from({ length: Math.max(0, 6 - chars.length) }, (_, i) => i),
       time: '',
       entryId: entry.id
     }

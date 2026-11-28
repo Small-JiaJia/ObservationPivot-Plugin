@@ -131,36 +131,6 @@ function extractMaterials (html) {
   return tagRarity(out)
 }
 
-/** 推荐角色：从词条卡片（custom-entry-wrapper / entry-material-box）里取头像和名字 */
-function extractCharacters (html) {
-  const h = String(html ?? '')
-  const out = []
-  const push = (name, img) => {
-    name = decode(name).trim()
-    if (name && img && !out.some(c => c.name === name)) out.push({ name, img })
-  }
-  const scan = str => {
-    for (const [tag] of str.matchAll(/<span\b[^>]*class="[^"]*custom-entry-wrapper[^"]*"[^>]*>/g)) {
-      push(tag.match(/data-entry-name="([^"]+)"/)?.[1], tag.match(/data-entry-img="([^"]+)"/)?.[1])
-    }
-  }
-  // 新接口常把“角色名称/描述”做成表格：只看每行第一格（角色名称列），
-  // 避免把“描述”列里提到的圣遗物、武器等链接也当成推荐角色
-  const rows = [...h.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)]
-  if (rows.length) {
-    for (const [, row] of rows) {
-      const first = row.match(/<td[^>]*>([\s\S]*?)<\/td>/i)?.[1]
-      if (first) scan(first)
-    }
-  } else {
-    scan(h)
-  }
-  if (!out.length) {
-    for (const m of h.matchAll(/<a\b[^>]*entry-material-box[^>]*>[\s\S]*?<img[^>]*src="([^"]+)"[\s\S]*?class="name">([^<]+)</g)) push(m[2], m[1])
-  }
-  return out
-}
-
 /** 基础属性：取最后一组「初始基础数值」（最高等级，和官方卡片一致） */
 function extractMaxStats (html) {
   const cells = [...String(html ?? '').matchAll(/初始基础数值[：:]?\s*<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/g)]
@@ -190,12 +160,8 @@ export function enrichWeapon (w, content) {
     if (stats.length) w.base = stats
   }
 
-  const chars = section(content, '推荐角色', '适用角色', '适配角色')
-  if (chars) {
-    const list = extractCharacters(chars.text)
-    if (list.length) w.characters = list
-  }
-
+  // 不再解析「推荐角色」——观测枢那份推荐是编辑维护的，角色加强/新配队后往往滞后，
+  // 摆在卡片上容易误导（用户要求去掉）
   return w
 }
 
@@ -212,7 +178,6 @@ export function extractNewWeapon (page) {
     flavor: '',
     obtain: '',
     materials: [],
-    characters: []
   }
   let isWeapon = false
   for (const m of Array.isArray(page?.modules) ? page.modules : []) {
@@ -255,7 +220,6 @@ export function extractOldWeapon (content) {
     flavor: '',
     obtain: '',
     materials: [],
-    characters: []
   }
   let found = false
   for (const m of html.matchAll(/data-data="([^"]+)"/g)) {
@@ -286,15 +250,8 @@ export function extractOldWeapon (content) {
         if (mats.length) w.materials = tagRarity(mats)
       }
     }
-    for (const b of arr) {
-      if (b.tmplKey !== 'illustration' || !String(b.data?.title ?? '').includes('角色')) continue
-      for (const g of Array.isArray(b.data?.data) ? b.data.data : []) {
-        for (const x of Array.isArray(g?.data) ? g.data : []) {
-          if (x?.name && x?.image && !w.characters.some(c => c.name === x.name)) w.characters.push({ name: decode(x.name).trim(), img: x.image })
-        }
-      }
-    }
   }
+  // 「推荐角色」不再解析，原因见上面 extractWeapon 的注释
   return found ? w : null
 }
 

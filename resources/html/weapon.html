@@ -65,9 +65,6 @@
     --tile-bd: rgba(255, 252, 244, .88);
     --tile-shadow: 0 3px 8px rgba(120, 94, 50, .20);
     --num-bg: linear-gradient(180deg, rgba(74, 56, 32, .86), rgba(50, 36, 18, .94));
-    --char-bg: linear-gradient(160deg, #F7EFE0, #E3D4B8);
-    --char-ring: rgba(160, 130, 80, .45);
-    --char-shadow: 0 4px 12px rgba(120, 94, 50, .24);
     --art-shadow: drop-shadow(0 12px 22px rgba(120, 92, 48, .26));
     --foot-c: rgba(140, 110, 66, .68);
     --foot-dm: rgba(160, 120, 60, .72);
@@ -126,9 +123,6 @@
     --tile-bd: rgba(255, 255, 255, .85);
     --tile-shadow: 0 3px 8px rgba(90, 145, 185, .22);
     --num-bg: linear-gradient(180deg, rgba(30, 74, 108, .84), rgba(22, 58, 86, .92));
-    --char-bg: linear-gradient(160deg, #DCEDF9, #BEDCF0);
-    --char-ring: rgba(110, 168, 210, .45);
-    --char-shadow: 0 4px 12px rgba(90, 145, 185, .26);
     --art-shadow: drop-shadow(0 12px 22px rgba(78, 136, 180, .30));
     --foot-c: rgba(78, 130, 168, .62);
     --foot-dm: rgba(62, 143, 196, .70);
@@ -159,6 +153,11 @@
   .main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 452px 1fr; gap: 30px; }
   .left { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
   .right { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; }
+  /* 推荐角色去掉后，右栏只剩「标题+属性+材料」三块，比左侧技能描述矮。
+     材料框吃掉剩余高度，材料格靠上紧凑排，空白留在框内底部 —— 
+     比把三块拉开（space-between）更自然 */
+  .right > .block.grow { flex: 1 1 auto; display: flex; flex-direction: column; }
+  .right > .block.grow > .grid { flex: 0 0 auto; align-content: start; }
 
   /* ── 左侧立绘 ───────────────────────────── */
   .art { position: relative; flex: 1 1 0; min-height: 300px; }
@@ -231,7 +230,7 @@
     color: var(--blue-deep); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .stat.wide .stat-v { font-size: 18px; font-weight: 500; color: var(--ink); white-space: normal; }
 
-  /* ── 材料 / 推荐角色 ─────────────────────── */
+  /* ── 材料 ─────────────────────── */
   .block { padding: 13px 22px 15px; }
   .grid { display: grid; grid-template-columns: repeat(6, 1fr); justify-items: center; row-gap: 14px; margin-top: 13px; }
 
@@ -248,17 +247,6 @@
     border-top-left-radius: 8px; border-top: 1px solid rgba(255, 255, 255, .30); border-left: 1px solid rgba(255, 255, 255, .30);
     font-size: 12px; font-weight: 600; line-height: 17px; color: #FFFFFF; text-align: center; }
 
-  .tile.char { border-radius: 50%; border: 3px solid #FFFFFF;
-    box-shadow: 0 0 0 1px var(--char-ring), var(--char-shadow);
-    background: var(--char-bg); }
-  .char-grid { display: flex; justify-content: center; align-items: flex-start; gap: 26px; margin-top: 13px; }
-  .char-cell { display: flex; flex-direction: column; align-items: center; width: 88px; }
-  .char-cell:only-child { width: auto; }
-  .char-cell:only-child .tile { width: 104px; height: 104px; }
-  .char-cell:only-child .char-name { margin-top: 10px; font-size: 15px; }
-  .char-name { display: block; margin-top: 8px; max-width: 100%; font-size: 13.5px; line-height: 1.25; text-align: center;
-    color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .empty { margin: 4px 0 2px; font-size: 14px; letter-spacing: 1px; color: var(--ink-3); }
 
   /* ── 页脚 ───────────────────────────────── */
   .foot { position: relative; flex: none; margin-top: 11px; padding-top: 8px; display: flex; align-items: center; gap: 10px;
@@ -423,7 +411,7 @@
       {{/if}}
 
       {{if materials.length}}
-      <div class="panel block">
+      <div class="panel block grow">
         <div class="sec-head"><i class="dm"></i><h2>升级材料</h2><span class="line"></span>{{if days}}<span class="note">{{days}}</span>{{/if}}</div>
         <div class="grid">
           {{each materials m}}
@@ -435,22 +423,6 @@
         </div>
       </div>
       {{/if}}
-
-      <div class="panel block">
-        <div class="sec-head"><i class="dm"></i><h2>推荐角色</h2><span class="line"></span><span class="note">观测枢推荐</span></div>
-        {{if characters.length}}
-        <div class="char-grid">
-          {{each characters c}}
-          <div class="char-cell">
-            <div class="tile char">{{if c.img}}<img src="{{c.img}}" referrerpolicy="no-referrer">{{/if}}</div>
-            <span class="char-name">{{c.name}}</span>
-          </div>
-          {{/each}}
-        </div>
-        {{else}}
-        <p class="empty">观测枢暂未收录推荐角色</p>
-        {{/if}}
-      </div>
     </section>
   </div>
 
