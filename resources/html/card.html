@@ -1,97 +1,493 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-mode="{{mode || 'wide'}}"{{if skin}} data-skin="{{skin}}"{{/if}}>
 <head>
 <meta charset="utf-8">
+<script>
+/* 双主题：parchment（羊皮纸+暗金）/ azure（快乐蓝白）。Node 侧没指定时就在页面里随机一个 */
+(function () {
+  var el = document.documentElement;
+  if (!el.dataset.skin) el.dataset.skin = Math.random() < 0.5 ? 'parchment' : 'azure';
+})();
+</script>
 <style>
+  {{if fontUrl}}@font-face {
+    font-family: "HYWH";
+    src: url("{{fontUrl}}") format("woff");
+    font-display: block;
+  }{{/if}}
+  /* ── 主题一：羊皮纸 + 暗金（默认，暖米纸底） ─────────────── */
   :root {
     --bg: #F3F1ED;
+    --bg-deco: repeating-linear-gradient(90deg, rgba(120, 100, 70, .025) 0 2px, transparent 2px 26px);
     --card: #FAF9F6;
     --line: #E2D8C7;
     --line-deep: #D6C8B0;
     --ink: #2E2A25;
     --ink-soft: #6F665A;
     --brown: #9C6B3C;
+    --head: #4E4841;
+    --faint: #A89E8E;
+    --gold-1: #FFE266;
+    --gold-2: #F4A60C;
+    --gold-bd: #F4B21A;
+    --dm-glow: rgba(156, 107, 60, .16);
+    --card-top: rgba(176, 141, 79, .38);
+    --slot-bg: rgba(176, 141, 79, .15);
+    --icon-bg: #FBF8F2;
+    --resist-hi: #B4532A; --resist-hi-bg: rgba(196, 92, 48, .10); --resist-hi-bd: rgba(196, 92, 48, .28);
+    --resist-lo: #2E7D52; --resist-lo-bg: rgba(46, 125, 82, .10); --resist-lo-bd: rgba(46, 125, 82, .28);
+    --name-bg: rgba(176, 141, 79, .09);
+    --ring-1: rgba(196, 160, 96, .55);
+    --ring-2: rgba(232, 196, 120, .85);
+
+    /* 外框：双线描边 + 四角圆点 */
+    --frame-bd: 1.5px solid var(--line-deep);
+    --frame-in-bd: 1px solid var(--line);
+    --frame-shadow: none;
+    --dot-bd: 1.5px solid var(--line-deep);
+    --dot-size: 10px;
+
+    /* 立绘法阵图案 */
+    --spark-c: #E7DDCD;
+    --disc-bd: #E6DCCB;
+    --disc-bg: #EFE7DA;
+    --disc-in: #FAF6EF;
+    --gem-c: #F6F1E8;
+    --gem-bd: #DCCFBA;
+    --plate-c: #FFFFFF;
+    --art-shadow: drop-shadow(0 10px 16px rgba(40, 30, 20, .28));
+
+    /* 圣遗物部件圆盘 */
+    --piece-bg: radial-gradient(circle, #FAF6EE 0 58%, #EFE6D5 59% 62%, transparent 63%);
+    --piece-shadow: drop-shadow(0 6px 8px rgba(40, 30, 20, .25));
+
+    /* 带框立绘（地图/秘境图） */
+    --pic-bd: 2px solid var(--line-deep);
+    --pic-bg: #F4EEE3;
+    --pic-in: inset 0 0 0 4px #FBF8F2;
+
+    --tile-bg: linear-gradient(160deg, #6E8FB0, #4F6E8E);
+    --tile-shadow: 0 2px 4px rgba(40, 30, 20, .18);
+    --round-bg: linear-gradient(160deg, #EDE3D3, #D9C7AB);
+    --num-bg: #E0473E;
+    --card-shadow: 0 2px 10px rgba(120, 100, 70, .08);
+    --card-bd: rgba(226, 216, 199, .6);
     --sans: "Noto Sans CJK SC", "Source Han Sans SC", "Source Han Sans CN", "HarmonyOS Sans SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif;
   }
-  * { box-sizing: border-box; }
+
+  /* ── 主题二：快乐蓝白（天空蓝纸底 + 白卡 + 蓝线） ─────────── */
+  html[data-skin="azure"] {
+    --bg: #EAF5FD;
+    --bg-deco: repeating-linear-gradient(90deg, rgba(110, 170, 215, .045) 0 2px, transparent 2px 26px);
+    --card: #FFFFFF;
+    --line: rgba(128, 178, 214, .55);
+    --line-deep: rgba(96, 156, 202, .78);
+    --ink: #22455F;
+    --ink-soft: #476B87;
+    --brown: #1E5F8E;
+    --head: #17405C;
+    --faint: #7C9AB0;
+
+    --frame-bd: 1.5px solid rgba(96, 156, 202, .72);
+    --frame-in-bd: 1px solid rgba(150, 196, 226, .85);
+    --frame-shadow: none;
+    --dot-bd: 1.5px solid rgba(96, 156, 202, .70);
+    --dot-size: 10px;
+
+    --spark-c: #BFDCF0;
+    --disc-bd: #BCD8EC;
+    --disc-bg: #E9F4FC;
+    --disc-in: #FBFDFF;
+    --gem-c: #F4FAFF;
+    --gem-bd: #B6D5EA;
+    --plate-c: #9AC8E6;
+    --art-shadow: drop-shadow(0 10px 16px rgba(60, 120, 165, .26));
+    /* 蓝白主题：法阵盘上叠一层淡蓝徽章水印，盘面才不像一个大空圆 */
+
+    --piece-bg: radial-gradient(circle, #F7FCFF 0 58%, #DCEEFA 59% 62%, transparent 63%);
+    --piece-shadow: drop-shadow(0 6px 8px rgba(60, 120, 165, .22));
+
+    --pic-bd: 2px solid rgba(96, 156, 202, .62);
+    --pic-bg: #E4F2FB;
+    --pic-in: inset 0 0 0 4px #FCFEFF;
+
+    --tile-bg: linear-gradient(160deg, #7FB6DE, #4E8FBE);
+    --tile-shadow: 0 2px 4px rgba(50, 110, 155, .20);
+    --round-bg: linear-gradient(160deg, #E8F4FD, #C9E2F5);
+    --num-bg: #E0473E;
+    --card-shadow: 0 2px 10px rgba(70, 130, 175, .10);
+    --card-bd: rgba(170, 205, 230, .70);
+    --dm-glow: rgba(62, 143, 196, .16);
+    --card-top: rgba(78, 155, 208, .38);
+    --slot-bg: rgba(78, 155, 208, .16);
+    --icon-bg: #F4FAFF;
+    --resist-hi: #C0553A; --resist-hi-bg: rgba(192, 85, 58, .10); --resist-hi-bd: rgba(192, 85, 58, .28);
+    --resist-lo: #2F7D6B; --resist-lo-bg: rgba(47, 125, 107, .10); --resist-lo-bd: rgba(47, 125, 107, .28);
+    --name-bg: rgba(78, 155, 208, .09);
+    --ring-1: rgba(96, 168, 214, .50);
+    --ring-2: rgba(150, 208, 240, .85);
+  }
+  /* 蓝白主题：法阵盘上叠一层淡蓝徽章水印，避免盘面太空 */
+  .plate-mark { display: none; }
+  html[data-skin="azure"] .plate-mark { display: block; }
+
+    * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--bg); }
   body { font-family: var(--sans); color: var(--ink); font-size: 15px; line-height: 1.7; }
   #container {
-    position: relative; display: flex; flex-direction: column; width: {{width}}px;{{if height}} height: {{height}}px;{{/if}} padding: 36px 44px 22px; overflow: hidden;
-    background: repeating-linear-gradient(90deg, rgba(120, 100, 70, .025) 0 2px, transparent 2px 26px), var(--bg);
+    position: relative; width: {{width}}px; padding: 30px 44px 18px;
+    background: var(--bg-deco), var(--bg);
   }
 
   /* 外框：双线描边 + 四角圆点 */
-  .frame, .frame::after { position: absolute; border: 1.5px solid var(--line-deep); pointer-events: none; }
+  .frame, .frame::after { position: absolute; border: var(--frame-bd); pointer-events: none; }
   .frame { inset: 12px; border-radius: 18px; }
-  .frame::after { content: ""; inset: 5px; border-width: 1px; border-color: var(--line); border-radius: 14px; }
-  .corner { position: absolute; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--line-deep); background: var(--bg); }
+  .frame::after { content: ""; inset: 5px; border: var(--frame-in-bd); border-radius: 14px; }
+  .corner { position: absolute; width: var(--dot-size); height: var(--dot-size); border-radius: 50%; border: var(--dot-bd); background: var(--bg); }
   .corner.tl { left: 7px; top: 7px; } .corner.tr { right: 7px; top: 7px; }
   .corner.bl { left: 7px; bottom: 7px; } .corner.br { right: 7px; bottom: 7px; }
 
-  .main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 500px 1fr; gap: 32px; align-items: stretch; }
-  .left, .right { display: flex; flex-direction: column; gap: 18px; min-width: 0; min-height: 0; }
+  /* ── 排版模式 ────────────────────────────────────────────────
+     wide：横版 1280×800，左侧立绘占满整列，右侧标题 + 卡片按内容自然排布
+     tall：760 宽竖版，立绘变成顶部通栏，标题紧随其下，卡片单列往下排
+     data-mode 由 Node 侧给出（见 model/card-layout.js） */
+
+  /* 主区网格：左列立绘跨两行，右上标题栏、右下卡片 */
+  .main {
+    display: grid; gap: 12px 32px; min-width: 0;
+    grid-template-columns: minmax(0, 460px) minmax(0, 1fr);
+    align-items: stretch;
+  }
+  .main > .art { grid-column: 1; grid-row: 1; }
+  .main > .left { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .main > .right { grid-column: 2; grid-row: 1 / span 2; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  /* 横版容器撑满固定高度；多出来的空间由主区吸收，卡片不被拉长，页脚始终贴底 */
+  html[data-mode="wide"] .main { flex: 1 1 auto; min-height: 0; align-content: stretch; }
+  /* 横版：两侧最后一卡吃掉多出来的高度，卡内内容垂直居中，卡片不再是「上面一段字 + 下面一大片白」 */
+  html[data-mode="wide"] .main > .left > .block:last-child,
+  html[data-mode="wide"] .main > .right > .block:last-child { flex: 1 1 auto; }
+  /* 内容盒子撑满后居中，h2 保持贴顶 */
+  html[data-mode="wide"] .main > .left > .block:last-child > .icons,
+  html[data-mode="wide"] .main > .right > .block:last-child > .icons { flex: 1 1 auto; align-content: center; align-items: center; }
+  html[data-mode="wide"] .main > .left > .block:last-child > .tags,
+  html[data-mode="wide"] .main > .right > .block:last-child > .tags { flex: 1 1 auto; align-content: center; }
+  html[data-mode="wide"] .foot { margin-top: 0; }
+  /* 圣遗物横版：底部通栏卡吃掉剩余高度，部件区在卡内居中，页面不留大片空白 */
+  html[data-mode="wide"] .main.artifact ~ .bottom { flex: 1 1 auto; min-height: 0; margin-top: 0; }
+  html[data-mode="wide"] .main.artifact ~ .bottom > .block { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; gap: 24px; padding: 20px 24px; }
+  /* 横版部件放大，纵向撑起卡片 */
+  html[data-mode="wide"] .pieces-area .piece-art { width: 168px; height: 168px; }
+  /* 没有适用角色时，部件放大把卡片填满，避免下方空一大片 */
+  html[data-mode="wide"] .pieces-area:not(:has(.chars)) .piece-art { width: 200px; height: 200px; }
+  html[data-mode="wide"] .pieces-area:not(:has(.chars)) .piece-name { font-size: 21px; }
+  html[data-mode="wide"] .pieces-area:not(:has(.chars)) { justify-content: center; }
+  html[data-mode="wide"] .pieces-area .piece-name { font-size: 19px; }
+
+  /* ── 原魔横版：左立绘 + 右属性面板，底部掉落通栏 ── */
+  /* 左栏收窄：nanoka 图标是方图，框太宽会让图标上下留白 */
+  html[data-mode="wide"] .main.monster { grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: auto; flex: none; gap: 14px 26px; }
+  /* 立绘铺满左列：图片按比例铺开，下方不留空 */
+  html[data-mode="wide"] .main.monster > .art { grid-column: 1; grid-row: 1; height: auto; align-self: stretch; display: flex; }
+  html[data-mode="wide"] .main.monster > .art .frame-pic { flex: 1; height: 100%; }
+  /* 原魔立绘：nanoka 图标是方图，用 contain 完整显示（cover 会把头部冠饰切掉） */
+  /* 图标用 aspect-ratio 锁正方形，按框的短边缩放，保证永远是完整方图不裁切 */
+  /* 图标按框宽铺满（方图，高度自然等于宽度），垂直居中 */
+  html[data-mode="wide"] .main.monster > .art .frame-img { width: 100%; height: auto; max-height: 100%; object-fit: contain; flex: 0 0 auto; }
+  /* 图标是纯色底的方图，加个内边距让它在框里居中，不至于贴边 */
+  html[data-mode="wide"] .main.monster > .art .frame-pic { padding: 8px; align-items: center; justify-content: center; overflow: hidden; }
+  html[data-mode="wide"] .main.monster > .art { background: var(--icon-bg); }
+  html[data-mode="wide"] .main.monster .mstat-cell { padding: 7px 12px; gap: 2px; }
+  html[data-mode="wide"] .main.monster .mstat-v { font-size: 15.5px; }
+  html[data-mode="wide"] .main.monster .resist-text { font-size: 13.5px; line-height: 1.65; }
+  html[data-mode="wide"] .main.monster .right > .card.block { padding: 10px 20px 10px; }
+  html[data-mode="wide"] .main.monster .block h2 { margin-bottom: 7px; font-size: 18px; }
+  html[data-mode="wide"] .main.monster > .left { display: none; }
+  html[data-mode="wide"] .main.monster > .right { grid-column: 2; grid-row: 1; }
+  html[data-mode="wide"] .main.monster ~ .bottom { flex: none; margin-top: 0; }
+  html[data-mode="wide"] .main.monster ~ .bottom > .block { flex: none; }
+
+  /* ── 圣遗物横版：无立绘、左栏为空 → 单列通栏 ──
+     上：标题栏（名称/星级/稀有度）+ 套装效果；下：部件横排 + 适用角色 */
+  html[data-mode="wide"] .main.artifact { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; gap: 12px; flex: none; }
+  /* 圣遗物页用「标题+套装」在上、「部件+角色」在下两段，中间留白由 bottom 吃掉 */
+  html[data-mode="wide"] .main.artifact > .right > .block { flex: none; }
+  html[data-mode="wide"] .main.artifact .right .row { align-items: baseline; }
+  html[data-mode="wide"] .main.artifact > .art,
+  html[data-mode="wide"] .main.artifact > .left { display: none; }
+  html[data-mode="wide"] .main.artifact > .right { grid-column: 1; grid-row: 1; }
+  /* 标题与套装效果上下排，标题占满整行不再被挤成两行 */
+  html[data-mode="wide"] .main.artifact > .right > .block { flex: none; }
+  html[data-mode="wide"] .main.artifact .title { font-size: 36px; }
+
+  .head { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+  /* 横版画布：固定 1280×800，内容不够时由两侧末卡吸收剩余高度 */
+  html[data-mode="wide"] #container {
+    width: {{width}}px; height: {{wideH}}px; min-height: 560px; padding: 30px 44px 16px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  html[data-mode="tall"] #container {
+    width: 760px; padding: 30px 34px 18px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  /* 竖版：立绘、右栏（标题+卡片）依次往下排，左栏卡片接在后面 */
+  html[data-mode="tall"] .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto; }
+  html[data-mode="tall"] .main > .art { grid-column: 1; grid-row: 1; }
+  html[data-mode="tall"] .main > .right { grid-column: 1; grid-row: 2; }
+  html[data-mode="tall"] .main > .left { grid-column: 1; grid-row: 3; }
+  html[data-mode="tall"] .main > .art { height: 300px; }
+  html[data-mode="tall"] .art.mode-frame { height: auto; }
+  html[data-mode="tall"] .page { display: flex; flex-direction: column; gap: 14px; }
+  /* 竖版竖版分页时，每页内也是同一种排法 */
+  .page > .main { display: contents; }
 
   /* 左侧立绘：圆形法阵 / 地图 */
   .art { position: relative; flex: none; height: 400px; }
   .art svg.deco { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .art-img { position: absolute; left: 50%; top: 50%; width: 62%; height: 62%; transform: translate(-50%, -50%); object-fit: contain; filter: drop-shadow(0 10px 16px rgba(40, 30, 20, .28)); }
-  .art.frame { height: auto; max-height: 480px; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; border: 2px solid var(--line-deep); background: #F4EEE3; box-shadow: inset 0 0 0 4px #FBF8F2; overflow: hidden; }
+  .art-img { position: absolute; left: 50%; top: 50%; width: 62%; height: 62%; transform: translate(-50%, -50%); object-fit: contain; filter: var(--art-shadow); }
+  .art.mode-frame { height: auto; padding: 2px; }
+  .art.mode-frame .frame-pic { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; border: var(--pic-bd); background: var(--pic-bg); box-shadow: var(--pic-in); overflow: hidden; }
   .frame-img { display: block; width: 100%; min-height: 0; flex: 0 1 auto; object-fit: contain; border-radius: 6px; }
+
+  /* ── 原魔：属性条 / 抗性 / 攻击方式 / 掉落，数据面板式 ── */
+  .mstat { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 10px; }
+  html[data-mode="wide"] .main.monster .mstat { gap: 8px; }
+  html[data-mode="wide"] .main.monster .mstat-cell { padding: 8px 12px; }
+  .mstat-cell { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border-radius: 8px;
+    background: var(--slot-bg); border: 1px solid var(--line); }
+  .mstat-k { font-size: 11.5px; letter-spacing: 1.5px; color: var(--faint); }
+  .mstat-v { font-size: 17px; font-weight: 700; line-height: 1.3; color: var(--head); word-break: break-all; }
+  /* 元素格用主色强调，一眼看出是什么属性的怪 */
+  .mstat-cell.is-el { background: var(--card); border-color: var(--line-deep); }
+  .mstat-cell.is-el .mstat-v { color: var(--brown); font-size: 19px; letter-spacing: 2px; }
+  /* 多元素 Boss：元素拆成小标签横排 */
+  .mstat-cell.is-el .rich { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; }
+  .el-tag { display: inline-block; padding: 1px 7px; border-radius: 9px; font-size: 13px; font-style: normal;
+    letter-spacing: .5px; color: var(--brown); background: var(--slot-bg); border: 1px solid var(--line); }
+  /* 生命值可能是两行（世界8/世界9），字号小一档 */
+  .mstat-cell.hp .mstat-v { font-size: 14.5px; font-weight: 600; letter-spacing: .2px; }
+  .mstat-cell.hp2 .mstat-v { font-size: 15px; }
+
+  /* 其他形态（多阶段 Boss 的第二张数据表） */
+  .extra-list { display: flex; flex-direction: column; gap: 6px; }
+  .extra-row { display: flex; align-items: baseline; gap: 12px; padding: 6px 12px; border-radius: 7px; background: var(--slot-bg); }
+  .extra-name { flex: none; min-width: 84px; font-size: 13px; letter-spacing: .5px; color: var(--brown); }
+  .extra-hp { font-size: 13px; line-height: 1.6; color: var(--ink-soft); }
+  .resist-text { margin: 0; font-size: 14px; line-height: 1.75; color: var(--ink-soft); }
+  /* 八项抗性：一排色块，正值偏红（抗高）、负值偏绿（易伤）、零值中性 */
+  .resist-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+  .resist-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 7px 2px; border-radius: 7px;
+    background: var(--slot-bg); border: 1px solid var(--line); }
+  .resist-el { font-size: 12.5px; letter-spacing: .5px; color: var(--ink-soft); }
+  .resist-val { font-size: 14px; font-weight: 700; line-height: 1.2; color: var(--head); }
+  .resist-cell.high { border-color: var(--resist-hi-bd); background: var(--resist-hi-bg); }
+  .resist-cell.high .resist-val { color: var(--resist-hi); }
+  .resist-cell.low { border-color: var(--resist-lo-bd); background: var(--resist-lo-bg); }
+  .resist-cell.low .resist-val { color: var(--resist-lo); }
+  .moves .move-list { display: flex; flex-wrap: wrap; gap: 7px 8px; }
+  .move { padding: 3px 11px; border-radius: 12px; font-size: 13px; letter-spacing: .5px;
+    color: var(--brown); background: var(--slot-bg); border: 1px solid var(--line); }
+  .where { display: flex; gap: 10px; padding: 10px 14px; border-radius: 8px; background: var(--slot-bg);
+    font-size: 13px; line-height: 1.65; color: var(--ink-soft); }
+  .where-k { flex: none; padding-top: 1px; letter-spacing: 2px; color: var(--brown); }
+
+  /* 掉落物：通栏卡，按数量分列 */
+  .drops-area { margin-top: 0; }
+  .drop-grid { display: grid; grid-template-columns: repeat(var(--cols, 6), minmax(0, 1fr)); gap: 12px 10px; }
+  .drop-item { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 8px 2px; border-radius: 8px; background: var(--slot-bg); }
+  .drop-item .tile { width: 58px; height: 58px; }
+  html[data-mode="wide"] .drop-item .tile { width: 50px; height: 50px; }
+  html[data-mode="wide"] .drops-area { padding-top: 10px; padding-bottom: 10px; }
+  html[data-mode="wide"] .drop-grid { gap: 8px; }
+  html[data-mode="wide"] .drop-item { gap: 4px; padding: 5px 2px; }
+  html[data-mode="wide"] .main.monster .resist, html[data-mode="wide"] .main.monster .moves { padding-top: 10px; padding-bottom: 10px; }
+  html[data-mode="wide"] .main.monster .move { padding: 2px 9px; font-size: 12.5px; }
+  .drop-item .icon-name { font-size: 11.5px; text-align: center; line-height: 1.35; color: var(--ink-soft); }
+
+  /* ── 食物：左「菜肴档案」右「料理数据」，各一张整卡，不再拆成碎盒 ── */
+  .dossier { display: flex; flex-direction: column; }
+  html[data-mode="wide"] .main > .left > .dossier:only-child { flex: 1 1 auto; }
+  .dossier-desc { margin: 0; font-size: 14.5px; line-height: 1.85; color: var(--ink-soft); letter-spacing: .3px; }
+  .dossier-desc p { margin: 0; }
+  .dossier-sub { display: flex; align-items: center; gap: 9px; margin: 16px 0 12px;
+    font-size: 13px; letter-spacing: 2px; color: var(--brown); }
+  .dossier-sub::before { content: ""; width: 5px; height: 5px; transform: rotate(45deg); border-radius: 1px; background: var(--brown); }
+  .dossier-sub::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
+  /* 特色料理：按数量均分整行（2 个各半、3 个各三分之一），图标稍大一档 */
+  .dish-grid { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 10px 12px; }
+  .dish-item { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 8px 6px; border-radius: 8px; background: var(--slot-bg); }
+  .dish-item .tile { width: 62px; height: 62px; }
+  .dish-item .icon-name { font-size: 12px; text-align: center; line-height: 1.4; color: var(--ink-soft); }
+
+  .recipe { display: flex; flex-direction: column; justify-content: center; }
+  .recipe .fit { display: flex; flex-direction: column; gap: 2px; }
+  .eff-note { margin: 10px 0 0; padding: 7px 12px; border-radius: 6px; background: var(--slot-bg);
+    font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); }
+  .recipe-sub { display: flex; align-items: center; gap: 9px; margin: 14px 0 10px; }
+  .sub-label { flex: none; font-size: 13.5px; letter-spacing: 1.5px; color: var(--brown); }
+  .sub-line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
+  /* 加工材料：按数量均分整行（1 个也铺开、4 个各 1/4） */
+  .mat-grid { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 10px 12px; }
+  .mat-item { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 8px 4px; border-radius: 8px; background: var(--slot-bg); }
+  .mat-item .tile { width: 60px; height: 60px; }
+  .mat-item .icon-name { font-size: 12px; text-align: center; line-height: 1.4; color: var(--ink-soft); }
+
+  /* 圣遗物底部：部件横排 + 适用角色，一整张通栏卡 */
+  .pieces-area { display: flex; flex-direction: column; gap: 14px; justify-content: center; }
+  .chars { display: flex; align-items: flex-start; gap: 14px; padding-top: 14px; margin-top: 4px; border-top: 1px dashed var(--line); }
+  .chars-label { flex: none; padding-top: 6px; font-family: "HYWH", var(--sans); font-size: 16px; letter-spacing: 2px; color: var(--brown); }
+  /* 适用角色：格子均分整行宽度，7 个角色也不会右边空一大块 */
+  /* 左对齐铺开：格子等分但不超上限，角色少时靠左、角色多时自动铺满 */
+  .chars .icons { flex: 1; display: flex; flex-wrap: wrap; gap: 8px 10px; justify-content: flex-start; align-items: flex-start; }
+  .chars .icon-cell { width: 76px; }
+  .chars .icon-cell { width: auto; }
+  .chars .icon-name { font-size: 11.5px; }
+  .chars .tile { width: 62px; height: 62px; }
 
   /* 底部整行：圣遗物部件 / 适用角色 */
   .bottom { position: relative; flex: none; display: flex; flex-direction: column; gap: 18px; margin-top: 18px; }
   .pieces { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; }
   .piece { text-align: center; }
-  .piece-art { width: 150px; height: 150px; margin: 0 auto; border-radius: 50%; background: radial-gradient(circle, #F6F0E6 0 60%, #EADFCB 61% 64%, transparent 65%); display: flex; align-items: center; justify-content: center; }
-  .piece-art img { width: 82%; height: 82%; object-fit: contain; filter: drop-shadow(0 6px 8px rgba(40, 30, 20, .25)); }
-  .piece-name { margin: 10px auto 0; padding: 4px 8px; background: #fff; border: 1px solid var(--line); box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--line); font-size: 18px; font-weight: 700; color: var(--brown); letter-spacing: 1px; }
-  .piece-slot { margin-top: 8px; font-size: 12px; color: #A89E8E; letter-spacing: 2px; }
+  /* 部件圆台：外圈渐变环 + 内圈浅底，模仿原神圣遗物图标的光环 */
+  .piece-art { position: relative; width: 150px; height: 150px; margin: 0 auto; border-radius: 50%;
+    background: var(--piece-bg); display: flex; align-items: center; justify-content: center; }
+  .piece-art::before { content: ""; position: absolute; inset: -3px; border-radius: 50%;
+    background: conic-gradient(from 200deg, var(--ring-1), var(--ring-2), var(--ring-1), var(--ring-2), var(--ring-1));
+    -webkit-mask: radial-gradient(circle, transparent 0 calc(50% - 3px), #000 calc(50% - 2px));
+            mask: radial-gradient(circle, transparent 0 calc(50% - 3px), #000 calc(50% - 2px));
+    opacity: .42; }
+  /* 四角小星芒，原神里品质框的常见装饰 */
+  .piece-art::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
+    background: radial-gradient(circle at 50% 3%, var(--ring-2) 0 1.5px, transparent 2.5px),
+                radial-gradient(circle at 50% 97%, var(--ring-2) 0 1.5px, transparent 2.5px),
+                radial-gradient(circle at 3% 50%, var(--ring-2) 0 1.5px, transparent 2.5px),
+                radial-gradient(circle at 97% 50%, var(--ring-2) 0 1.5px, transparent 2.5px);
+    opacity: .55; }
+  .piece-art img { width: 82%; height: 82%; object-fit: contain; filter: var(--piece-shadow); }
+  /* 部件名：不再用双线方框，改成「上下细线夹名称」的铭牌式样，和原神物品栏一致 */
+  .piece-name { position: relative; margin: 10px auto 0; padding: 5px 4px 6px;
+    font-family: "HYWH", var(--sans); font-size: 17px; font-weight: 400; color: var(--brown); letter-spacing: 1.5px; line-height: 1.3; }
+  .piece-name::before, .piece-name::after { content: ""; position: absolute; left: 8%; right: 8%; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--line-deep), transparent); }
+  .piece-name::before { top: 0; } .piece-name::after { bottom: 0; }
+  /* 名称两侧的小菱形，替代原来的方框描边 */
+  .piece-name { background: linear-gradient(180deg, var(--name-bg), transparent 70%); border-radius: 3px; }
+  /* 部位名：原先 11px + 浅灰 + 1.5px 字距，屏幕上几乎看不清；放大加深、收紧字距 */
+  .piece-slot { display: inline-block; margin-top: 7px; padding: 2px 10px; border-radius: 10px;
+    font-size: 13px; font-weight: 500; letter-spacing: .8px; color: var(--ink-soft); background: var(--slot-bg); }
   .piece-desc { margin-top: 4px; padding: 0 4px; font-size: 13px; line-height: 1.6; color: var(--ink-soft); text-align: left; }
   .wide .icons { justify-content: center; gap: 12px 48px; }
+  /* 竖版 5 件套：6 列网格 + 每件跨 2 列，第一行 3 件、第二行 2 件正好居中 */
+  html[data-mode="tall"] .pieces { grid-template-columns: repeat(6, 1fr); gap: 14px; }
+  html[data-mode="tall"] .piece { grid-column: span 2; }
+  /* 第二行只有 2 件时，各跨 2 列并整体右移一格，落在正中间 */
+  html[data-mode="tall"] .piece:nth-child(4) { grid-column: 2 / span 2; }
+  html[data-mode="tall"] .piece:nth-child(5) { grid-column: 4 / span 2; }
+  html[data-mode="tall"] .piece-art { width: 116px; height: 116px; }
 
   /* 通用卡片 */
-  .card { background: var(--card); border-radius: 10px; box-shadow: 0 2px 10px rgba(120, 100, 70, .08); border: 1px solid rgba(226, 216, 199, .6); }
-  .block { flex: 0 1 auto; min-height: 0; overflow: hidden; padding: 16px 26px 18px; }
-  .block.grow { flex: 1 1 auto; }
-  .block h2 { margin: 0 0 10px; text-align: center; font-size: 24px; font-weight: 500; color: #4E4841; letter-spacing: 3px; line-height: 1.4; }
+  .card { position: relative; background: var(--card); border-radius: 10px; box-shadow: var(--card-shadow); border: 1px solid var(--card-bd); }
+  /* 卡片顶部一道淡金细线，纸感更足，不至于是一块死白 */
+  .card::before { content: ""; position: absolute; left: 12px; right: 12px; top: -1px; height: 2px; border-radius: 2px;
+    background: linear-gradient(90deg, transparent, var(--card-top), transparent); }
+  .block { flex: none; min-height: 0; overflow: visible; padding: 14px 24px 14px; }
+  .block.grow { flex: 1 1 auto; display: flex; flex-direction: column; }
+  /* 卡片被拉高时，内容在剩余空间里均分，避免「上面一段字 + 下面一片白」 */
+  .block.grow > .fit, .block.grow > .rows { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; gap: 2px; }
+  .block.grow > h2 { flex: none; }
+  /* 行组本身贴顶，靠内部上下留白把它推到中间，标题才不会跟着下沉 */
+  .block.grow > .fit > .row:first-child, .block.grow > .rows > .row:first-child { margin-top: auto; }
+  .block.grow > .fit > .row:last-child, .block.grow > .rows > .row:last-child { margin-bottom: auto; }
+  .block.grow > .icons { flex: 1 1 auto; align-content: center; }
+  /* 小节标题：左侧菱形 + 标题 + 细线，比原来居中的大字更紧凑、层级也更清楚 */
+  .block h2 { position: relative; display: flex; align-items: center; gap: 9px; margin: 0 0 10px;
+    font-family: "HYWH", var(--sans); font-size: 20px; font-weight: 400; color: var(--head); letter-spacing: 1.2px; line-height: 1.4; }
+  .block h2::before { content: ""; flex: none; width: 7px; height: 7px; transform: rotate(45deg); border-radius: 1px;
+    background: var(--brown); box-shadow: 0 0 0 3px var(--dm-glow, var(--line)); }
+  .block h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
   .rich { font-size: 15px; line-height: 1.85; color: var(--ink-soft); overflow-wrap: anywhere; }
   .fit { font-size: 15px; }
   .fit .rich, .rich.fit { font-size: inherit; }
   .rich p { margin: 0; }
+  .rich p + p { margin-top: 4px; }
+  .rich b { color: var(--brown); font-weight: 700; }
   .rich ul, .rich ol { margin: 0; padding-left: 1.3em; }
   .rich img { max-width: 100%; height: auto; vertical-align: middle; }
   .row { display: flex; gap: 16px; padding: 8px 0; }
   .row + .row { border-top: 1px dashed var(--line); }
   .row-k { flex: none; min-width: 3.5em; font-size: 1.15em; font-weight: 700; color: var(--brown); line-height: 1.6; }
   .row-v { flex: 1; min-width: 0; }
+  /* 特色料理名：一行小标题，接在效果前面 */
+  .dish-name { margin: 0 0 2px !important; font-size: .92em; color: var(--faint); }
+  .dish-name b { color: var(--head); }
+  /* 各品质共用的套话，只出现一次 */
+  .eff-note { margin: 10px 0 0; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 12.5px; line-height: 1.6; color: var(--faint); }
 
-  .icons { display: flex; flex-wrap: wrap; gap: 12px 17px; }
+  .icons { display: flex; flex-wrap: wrap; gap: 14px 18px; }
   .icon-cell { width: 84px; }
-  .tile { position: relative; width: 72px; height: 72px; margin: 0 auto; border-radius: 8px; overflow: hidden; background: linear-gradient(160deg, #6E8FB0, #4F6E8E); box-shadow: 0 2px 4px rgba(40, 30, 20, .18); }
-  .round .tile { border-radius: 50%; background: linear-gradient(160deg, #EDE3D3, #D9C7AB); }
+  /* 物品少时整行居中，避免全挤在左边 */
+  .block.grow .icons { align-content: center; }
+  .tile { position: relative; width: 72px; height: 72px; margin: 0 auto; border-radius: 8px; overflow: hidden; background: var(--tile-bg); box-shadow: var(--tile-shadow); }
+  .round .tile, .tile.round { border-radius: 50%; background: var(--round-bg); }
   .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .tile .num { position: absolute; right: -20px; bottom: 7px; width: 66px; transform: rotate(-45deg); background: #E0473E; color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
+  .tile .num { position: absolute; right: -20px; bottom: 7px; width: 66px; transform: rotate(-45deg); background: var(--num-bg); color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
   .icon-name { margin-top: 4px; font-size: 12px; line-height: 1.3; text-align: center; color: var(--ink-soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .tags { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
-  .tag { padding: 4px 16px; border: 1px solid var(--line-deep); border-radius: 4px; background: #fff; color: var(--brown); font-size: 16px; }
+  .tag { padding: 4px 16px; border: 1px solid var(--line-deep); border-radius: 4px; background: var(--card); color: var(--brown); font-size: 16px; }
 
   /* 右侧：标题 / 星级 / 属性框 */
   .title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-  .title { margin: 4px 0 0; font-size: 40px; font-weight: 900; letter-spacing: 2px; line-height: 1.2; }
+  .title { margin: 4px 0 0; font-family: "HYWH", var(--sans); font-size: 40px; font-weight: 400; letter-spacing: 2px; line-height: 1.2; }
   .brand { flex: none; margin-top: 10px; font-size: 22px; color: var(--brown); letter-spacing: 2px; opacity: .85; }
   .meta { display: flex; align-items: center; gap: 22px; }
   .stars { flex: none; display: flex; gap: 6px; }
   .stars svg { width: 38px; height: 38px; filter: drop-shadow(0 2px 2px rgba(180, 120, 0, .25)); }
   .summary { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.6; color: var(--ink-soft); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .stats { display: flex; flex-wrap: wrap; gap: 14px 18px; padding: 4px; }
-  .stat { flex: 1 1 auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 16px; background: #fff; border: 1px solid var(--line); box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--line); font-size: 19px; line-height: 1.5; }
+  .stat { flex: 1 1 auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 16px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--line); font-size: 19px; line-height: 1.5; }
   .stat.wide { flex-basis: 100%; }
   .stat-k { flex: none; font-weight: 700; color: var(--brown); }
   .stat-v { text-align: right; color: var(--ink-soft); white-space: nowrap; }
   .stat.wide .stat-v { font-size: 15px; white-space: normal; }
 
-  .foot { position: relative; flex: none; margin-top: 12px; display: flex; justify-content: space-between; font-size: 12px; color: #A89E8E; }
+  /* 内容实在放不下：底部渐隐，避免文字被硬切一半 */
+  .block.overflow { position: relative; }
+  .block.overflow::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 26px; background: linear-gradient(180deg, rgba(250, 249, 246, 0), var(--card)); pointer-events: none; }
+
+  /* 竖版分页：每页一张完整卡片，页脚单独放在最后一页 */
+  html[data-mode="tall"] .page { display: flex; flex-direction: column; gap: 16px; }
+  /* 竖版分页：第一页的标题栏 + 立绘，续页只有内容，页码在页末 */
+  .page-head { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 12px; }
+  /* 立绘：圆形底上放图像，方形图标也不违和（和图鉴里物品格一致的做法） */
+  .page-art { flex: none; width: 108px; height: 108px; border-radius: 14px; overflow: hidden;
+    background: var(--round-bg); border: 1px solid var(--line); box-shadow: 0 0 0 4px var(--card), var(--tile-shadow); }
+  .page-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .page-title { min-width: 0; }
+  .page-brand { display: block; font-size: 11.5px; letter-spacing: 3px; color: var(--faint); }
+  .page-title h1 { margin: 2px 0 0; font-family: "HYWH", var(--sans); font-size: 30px; font-weight: 400; letter-spacing: 1px; line-height: 1.25; color: var(--head); }
+  .page-stars { display: flex; gap: 3px; margin-top: 4px; }
+  .page-stars svg { width: 20px; height: 20px; }
+  .page-summary { margin: 6px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--ink-soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .page-chips { display: flex; flex-wrap: wrap; gap: 6px 10px; margin-top: 7px; }
+  .page-chips .chip { font-size: 12px; color: var(--ink-soft); }
+  .page-chips .chip i { font-style: normal; margin-right: 3px; color: var(--brown); }
+  .page-no { align-self: flex-end; font-size: 11px; letter-spacing: 1px; color: var(--faint); }
+  /* 跨页续接：页尾「（续）」和续页开头的小标题 */
+  .cont { margin: 8px 0 0; font-size: 12px; color: var(--faint); }
+  .cont-title { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; letter-spacing: 1px; color: var(--brown); }
+  .cont-title::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+
+  .page-tag { display: flex; align-items: center; gap: 8px; margin-bottom: -4px; font-size: 11.5px; letter-spacing: 2px; color: var(--faint); }
+  .page-tag::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .page-tag b { font-weight: 700; color: var(--brown); letter-spacing: 1px; }
+
+  .foot { position: relative; flex: none; margin-top: auto; padding-top: 8px; display: flex; align-items: center; gap: 9px;
+    font-size: 11.5px; letter-spacing: .5px; color: var(--faint); }
+  .foot-line { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--line)); }
+  .foot-line:last-of-type { background: linear-gradient(90deg, var(--line), transparent); }
+  .foot-dm { flex: none; width: 5px; height: 5px; border-radius: 1px; transform: rotate(45deg); background: var(--brown); opacity: .55; }
+  .foot-text { flex: none; }
+  .foot-time { flex: none; letter-spacing: .3px; opacity: .82; }
 </style>
 </head>
 <body style="{{bodyStyle}}">
@@ -102,48 +498,73 @@
   <svg width="0" height="0" style="position:absolute">
     <defs>
       <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#FFE266"/>
-        <stop offset="1" stop-color="#F4A60C"/>
+        <stop offset="0" stop-color="var(--gold-1)"/>
+        <stop offset="1" stop-color="var(--gold-2)"/>
       </linearGradient>
       <path id="spark" d="M0 -30 C3 -8 8 -3 30 0 C8 3 3 8 0 30 C-3 8 -8 3 -30 0 C-8 -3 -3 -8 0 -30Z"/>
       <path id="gem" d="M0 -16 L9 0 L0 16 L-9 0Z"/>
     </defs>
   </svg>
 
-  <div class="main"{{if mainHeight}} style="flex: none; height: {{mainHeight}}px"{{/if}}>
-    <section class="left">
-      {{if art}}
-      <div class="art {{art.mode}}">
-        {{if art.mode === 'circle'}}
-        <svg class="deco" viewBox="0 0 500 420">
-          <g fill="#E7DDCD">
-            <use href="#spark" transform="translate(70 70) scale(1.1)"/>
-            <use href="#spark" transform="translate(438 88) scale(1.2)"/>
-            <use href="#spark" transform="translate(60 350) scale(1)"/>
-            <use href="#spark" transform="translate(440 352) scale(.9)"/>
-            <use href="#spark" transform="translate(120 30) scale(.5)"/>
-            <use href="#spark" transform="translate(395 395) scale(.5)"/>
-          </g>
-          <circle cx="250" cy="210" r="190" fill="none" stroke="#E6DCCB" stroke-width="2"/>
-          <circle cx="250" cy="210" r="176" fill="#EFE7DA"/>
-          <circle cx="250" cy="210" r="164" fill="none" stroke="#FAF6EF" stroke-width="2"/>
-          <g fill="#F6F1E8" stroke="#DCCFBA" stroke-width="1.5">
-            <use href="#gem" transform="translate(250 20)"/>
-            <use href="#gem" transform="translate(250 400)"/>
-            <use href="#gem" transform="translate(60 210) rotate(90)"/>
-            <use href="#gem" transform="translate(440 210) rotate(90)"/>
-          </g>
-        </svg>
-        {{if art.images[0]}}<img class="art-img" src="{{art.images[0]}}" referrerpolicy="no-referrer">{{/if}}
-        {{else}}
-        {{each art.images img}}<img class="frame-img" src="{{img}}" referrerpolicy="no-referrer">{{/each}}
-        {{/if}}
-      </div>
+  {{if pages}}
+  <!-- 竖版多页：第一页带标题栏和立绘，之后各页只接内容；每页内容由 Node 侧按量出来的高度分好 -->
+  {{each pages pg}}
+  <div class="page" data-part="{{pg.part}}">
+    {{@ pg.head}}
+    {{if pg.contTitle}}<div class="cont-title">{{pg.contTitle}}（续）</div>{{/if}}
+    {{@ pg.html}}
+    {{if pg.total > 1}}<div class="page-no">{{pg.part}} / {{pg.total}}</div>{{/if}}
+  </div>
+  {{/each}}
+  <footer class="foot">
+    <span class="foot-line"></span>
+    <i class="foot-dm"></i>
+    <span class="foot-text">数据来源：米游社观测枢{{if nanoNote}} · {{nanoNote}}{{/if}}，内容版权归米哈游所有</span>
+    <i class="foot-dm"></i>
+    <span class="foot-line"></span>
+    <span class="foot-time">{{time}}</span>
+  </footer>
+  {{else}}
+  <div class="main{{if isArtifact}} artifact{{/if}}{{if isMonster}} monster{{/if}}"{{if mainHeight}} style="flex: none; height: {{mainHeight}}px"{{/if}}>
+        {{if art}}<!-- 立绘横幅：横版在左栏，竖版在顶部通栏 -->
+    <div class="art mode-{{art.mode}}">
+      {{if art.mode === 'circle'}}
+      <svg class="deco" viewBox="0 0 500 420">
+        <g fill="var(--spark-c)">
+          <use href="#spark" transform="translate(70 70) scale(1.1)"/>
+          <use href="#spark" transform="translate(438 88) scale(1.2)"/>
+          <use href="#spark" transform="translate(60 350) scale(1)"/>
+          <use href="#spark" transform="translate(440 352) scale(.9)"/>
+          <use href="#spark" transform="translate(120 30) scale(.5)"/>
+          <use href="#spark" transform="translate(395 395) scale(.5)"/>
+        </g>
+        <circle cx="250" cy="210" r="190" fill="none" stroke="var(--disc-bd)" stroke-width="2"/>
+        <circle cx="250" cy="210" r="176" fill="var(--disc-bg)"/>
+        <circle cx="250" cy="210" r="164" fill="none" stroke="var(--disc-in)" stroke-width="2"/>
+        <g fill="var(--gem-c)" stroke="var(--gem-bd)" stroke-width="1.5">
+          <use href="#gem" transform="translate(250 20)"/>
+          <use href="#gem" transform="translate(250 400)"/>
+          <use href="#gem" transform="translate(60 210) rotate(90)"/>
+          <use href="#gem" transform="translate(440 210) rotate(90)"/>
+        </g>
+        <!-- 盘心水印：只有蓝白主题显示，羊皮纸保持原样 -->
+        <g class="plate-mark" fill="var(--plate-c)" opacity=".55">
+          <use href="#gem" transform="translate(250 210) rotate(45) scale(4.2)"/>
+          <use href="#gem" transform="translate(250 210) scale(9)"/>
+        </g>
+      </svg>
+      {{if art.images[0]}}<img class="art-img" src="{{art.images[0]}}" referrerpolicy="no-referrer">{{/if}}
+      {{else}}
+      <div class="frame-pic">{{each art.images img}}<img class="frame-img" src="{{img}}" referrerpolicy="no-referrer">{{/each}}</div>
       {{/if}}
+    </div>
+    {{/if}}
+    <section class="left">
       {{@ left}}
     </section>
 
     <section class="right">
+      <div class="head">
       <div class="title-row">
         <h1 class="title">「{{if kind}}{{kind}}·{{/if}}{{name}}」</h1>
         <span class="brand">观测枢</span>
@@ -153,7 +574,7 @@
       <div class="meta">
         {{if stars.length}}
         <div class="stars">
-          {{each stars}}<svg viewBox="-16 -16 32 32"><path d="M0 -14 L4.1 -5.6 L13.3 -4.3 L6.7 2.1 L8.2 11.3 L0 7 L-8.2 11.3 L-6.7 2.1 L-13.3 -4.3 L-4.1 -5.6Z" fill="url(#gold)" stroke="#F4B21A" stroke-width="2" stroke-linejoin="round"/></svg>{{/each}}
+          {{each stars}}<svg viewBox="-16 -16 32 32"><path d="M0 -14 L4.1 -5.6 L13.3 -4.3 L6.7 2.1 L8.2 11.3 L0 7 L-8.2 11.3 L-6.7 2.1 L-13.3 -4.3 L-4.1 -5.6Z" fill="url(#gold)" stroke="var(--gold-bd)" stroke-width="2" stroke-linejoin="round"/></svg>{{/each}}
         </div>
         {{/if}}
         {{if summary}}<p class="summary">{{summary}}</p>{{/if}}
@@ -165,30 +586,52 @@
         {{each chips c}}<div class="stat{{if c.wide}} wide{{/if}}"><span class="stat-k">{{c.k}}:</span><span class="stat-v">{{c.v}}</span></div>{{/each}}
       </div>
       {{/if}}
+      </div>
 
       {{@ right}}
+
     </section>
   </div>
 
   {{if bottom}}<div class="bottom">{{@ bottom}}</div>{{/if}}
 
   <footer class="foot">
-    <span>数据来源：米游社观测枢，内容版权归米哈游所有</span>
-    <span>{{time}}</span>
+    <span class="foot-line"></span>
+    <i class="foot-dm"></i>
+    <span class="foot-text">数据来源：米游社观测枢{{if nanoNote}} · {{nanoNote}}{{/if}}，内容版权归米哈游所有</span>
+    <i class="foot-dm"></i>
+    <span class="foot-line"></span>
+    <span class="foot-time">{{time}}</span>
   </footer>
+  {{/if}}
 </div>
 
 <script>
-/** 排版自适应：卡片内容放不下时先压缩立绘区，再缩小文字（最小 11px） */
+/**
+ * 排版自适应：
+ * 1. 横版里左右栏各自按内容高度走，先压立绘尺寸，再缩字号（最低 13px），仍然放不下就交给 Node 侧切竖版
+ * 2. 竖版里一页装不下，就把末尾的卡片整块挪到下一页（卡片不拆、不裁）
+ */
 (function () {
-  var art = document.querySelector('.art');
+  var root = document.documentElement;
+  var mode = root.dataset.mode || 'wide';
   var blocks = [].slice.call(document.querySelectorAll('.block'));
   var over = function (list) { return list.some(function (b) { return b.scrollHeight > b.clientHeight + 1; }); };
-  var left = blocks.filter(function (b) { return b.parentNode.classList.contains('left'); });
+
+  if (mode === 'tall') {
+    // 竖版：卡片按内容自然堆叠，页面本身不留固定高度，不需要搬来搬去
+    blocks.forEach(function (b) { b.classList.remove('overflow'); });
+    return;
+  }
+
+  // 横版：立绘可压缩，卡片区域按内容走
+  var art = document.querySelector('.art:not(.mode-frame)');
+  var left = blocks.filter(function (b) { return b.closest('.left'); });
   for (var h = art ? art.offsetHeight : 0; art && h > 260 && over(left); h -= 10) art.style.height = h - 10 + 'px';
   blocks.forEach(function (b) {
     var fit = b.querySelector('.fit');
-    for (var size = 15; fit && size > 11 && b.scrollHeight > b.clientHeight + 1; size -= 0.5) fit.style.fontSize = size - 0.5 + 'px';
+    for (var size = 15; fit && size > 13 && b.scrollHeight > b.clientHeight + 1; size -= 0.5) fit.style.fontSize = size - 0.5 + 'px';
+    if (fit && b.scrollHeight > b.clientHeight + 1) b.classList.add('overflow');
   });
 })();
 (function () {

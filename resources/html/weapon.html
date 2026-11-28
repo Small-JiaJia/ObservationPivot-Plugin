@@ -1,154 +1,413 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN"{{if skin}} data-skin="{{skin}}"{{/if}}>
 <head>
 <meta charset="utf-8">
+<script>
+/* 双主题：parchment（羊皮纸+暗金）/ azure（快乐蓝白）。Node 侧没指定时就在页面里随机一个 */
+(function () {
+  var el = document.documentElement;
+  if (!el.dataset.skin) el.dataset.skin = Math.random() < 0.5 ? 'parchment' : 'azure';
+})();
+</script>
 <style>
+  {{if fontUrl}}@font-face {
+    font-family: "HYWH";
+    src: url("{{fontUrl}}") format("woff");
+    font-display: block;
+  }{{/if}}
+  /* ── 主题一：羊皮纸 + 暗金（默认） ───────────────────────── */
   :root {
-    --bg: #F3F1ED;
-    --card: #FAF9F6;
-    --line: #E2D8C7;
-    --line-deep: #D6C8B0;
-    --ink: #2E2A25;
-    --ink-soft: #6F665A;
-    --brown: #9C6B3C;
-    --hl: #E0473E;
-    --r1: linear-gradient(160deg, #8C8E91, #686B6F);
-    --r2: linear-gradient(160deg, #5B8A72, #3E6755);
-    --r3: linear-gradient(160deg, #5F8DB5, #43688D);
-    --r4: linear-gradient(160deg, #9C82C8, #6D57A0);
-    --r5: linear-gradient(160deg, #D09A55, #A8723A);
+    --sky: #F4EEE1;
+    --bg:
+      radial-gradient(700px 430px at 8% 18%, rgba(255, 254, 250, .98), rgba(255, 254, 250, 0) 64%),
+      radial-gradient(800px 500px at 98% 0%, rgba(214, 192, 152, .32), rgba(214, 192, 152, 0) 66%),
+      radial-gradient(720px 470px at 76% 106%, rgba(206, 182, 140, .34), rgba(206, 182, 140, 0) 68%),
+      linear-gradient(166deg, #FCF8EE 0%, #FEFCF6 40%, #F3EADA 100%);
+    --grain:
+      repeating-linear-gradient(90deg, rgba(150, 118, 68, .030) 0 1px, transparent 1px 7px),
+      repeating-linear-gradient(135deg, rgba(150, 118, 68, .022) 0 1px, transparent 1px 11px);
+
+    /* 暗金外框 */
+    --frame-bd: 2px solid rgba(163, 119, 44, .90);
+    --frame-shadow: inset 0 0 0 3px rgba(255, 253, 245, .70), inset 0 0 0 4px rgba(198, 160, 92, .50), 0 0 18px rgba(150, 115, 55, .18);
+    --corner-bd: 2.5px solid rgba(122, 88, 34, .85);
+    --corner-size: 30px;
+
+    /* 主色 */
+    --blue: #B08D4F;
+    --blue-deep: #6B5023;
+    --blue-mid: #8A6730;
+    --line: rgba(150, 120, 70, .42);
+    --line-2: rgba(138, 104, 50, .58);
+    --ink: #3C3021;
+    --ink-2: #67553E;
+    --ink-3: #8B7859;
+    --hl: #96682A;
+    --gold: #E9AE4A;
+
+    /* 组件 */
+    --panel-bg: linear-gradient(178deg, rgba(255, 254, 249, .99), rgba(252, 247, 237, .96));
+    --panel-bd: rgba(160, 130, 80, .34);
+    --panel-shadow: 0 3px 12px rgba(120, 94, 50, .11);
+    --panel-top: rgba(176, 141, 79, .45);
+    --title-c: #3A2C18;
+    --title-shadow: 0 1px 0 rgba(255, 253, 246, .90), 0 6px 16px rgba(120, 92, 48, .16);
+    --flavor-c: #5E4B33;
+    --flavor-shadow: 0 1px 0 rgba(255, 253, 246, .80);
+    --stats-bg: linear-gradient(178deg, rgba(255, 253, 246, .95), rgba(250, 243, 229, .92));
+    --stats-bd: rgba(163, 119, 44, .30);
+    --type-bg: rgba(255, 252, 244, .85);
+    --type-bd: rgba(150, 118, 64, .52);
+    --type-shadow: 0 1px 4px rgba(120, 94, 50, .12);
+    --brand-c: rgba(138, 104, 50, .82);
+    --note-c: #8B7859;
+    --dm-glow: rgba(176, 141, 79, .16);
+    --tile-bd: rgba(255, 252, 244, .88);
+    --tile-shadow: 0 3px 8px rgba(120, 94, 50, .20);
+    --num-bg: linear-gradient(180deg, rgba(74, 56, 32, .86), rgba(50, 36, 18, .94));
+    --char-bg: linear-gradient(160deg, #F7EFE0, #E3D4B8);
+    --char-ring: rgba(160, 130, 80, .45);
+    --char-shadow: 0 4px 12px rgba(120, 94, 50, .24);
+    --art-shadow: drop-shadow(0 12px 22px rgba(120, 92, 48, .26));
+    --foot-c: rgba(140, 110, 66, .68);
+    --foot-dm: rgba(160, 120, 60, .72);
+
+    /* 原神物品格五档品质底（浅底上要够饱和） */
+    --r1: linear-gradient(158deg, #96A5B4 0%, #6C7C8C 100%);
+    --r2: linear-gradient(158deg, #6DB483 0%, #3E8259 100%);
+    --r3: linear-gradient(158deg, #5D9ECD 0%, #2F6E9C 100%);
+    --r4: linear-gradient(158deg, #A084CD 0%, #6D51A4 100%);
+    --r5: linear-gradient(158deg, #E0AA57 0%, #B4742A 100%);
+    --serif: "Noto Serif CJK SC", "Source Han Serif SC", "Source Han Serif CN", "Songti SC", "SimSun", serif;
     --sans: "Noto Sans CJK SC", "Source Han Sans SC", "Source Han Sans CN", "HarmonyOS Sans SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif;
   }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: var(--bg); }
-  body { font-family: var(--sans); color: var(--ink); font-size: 15px; line-height: 1.7; }
-  #container {
-    position: relative; display: flex; flex-direction: column; width: {{width}}px; height: {{height}}px; padding: 36px 44px 22px; overflow: hidden;
-    background: repeating-linear-gradient(90deg, rgba(120, 100, 70, .025) 0 2px, transparent 2px 26px), var(--bg);
+
+  /* ── 主题二：天空蓝 + 白卡，金色只留给星级 ───────────────── */
+  html[data-skin="azure"] {
+    --sky: #E6F3FC;
+    --bg:
+      radial-gradient(620px 400px at 6% 26%, rgba(255, 255, 255, .92), rgba(255, 255, 255, 0) 66%),
+      radial-gradient(820px 500px at 98% 0%, rgba(126, 187, 231, .58), rgba(126, 187, 231, 0) 68%),
+      radial-gradient(720px 480px at 76% 102%, rgba(150, 205, 240, .55), rgba(150, 205, 240, 0) 70%),
+      linear-gradient(166deg, #C6E3F8 0%, #E8F6FF 38%, #D5EBFB 100%);
+    --grain: repeating-linear-gradient(135deg, rgba(110, 170, 215, .045) 0 1px, transparent 1px 9px);
+
+    --frame-bd: 1px solid var(--line);
+    --frame-shadow: none;
+    --corner-bd: 1px solid var(--line-2);
+    --corner-size: 24px;
+
+    --blue: #3E8FC4;
+    --blue-deep: #1E5F8E;
+    --blue-mid: #2A76A8;
+    --line: rgba(96, 156, 202, .46);
+    --line-2: rgba(76, 140, 188, .55);
+    --ink: #22455F;
+    --ink-2: #476B87;
+    --ink-3: #62849B;
+    --hl: #14688F;
+
+    --panel-bg: linear-gradient(178deg, rgba(255, 255, 255, .95), rgba(246, 251, 255, .90));
+    --panel-bd: rgba(96, 156, 202, .46);
+    --panel-shadow: 0 3px 12px rgba(96, 150, 190, .10);
+    --panel-top: rgba(78, 155, 208, .45);
+    --title-c: #10395A;
+    --title-shadow: 0 1px 0 rgba(255, 255, 255, .85), 0 6px 16px rgba(70, 130, 175, .18);
+    --flavor-c: #3F6684;
+    --flavor-shadow: 0 1px 0 rgba(255, 255, 255, .75);
+    --stats-bg: rgba(214, 236, 250, .72);
+    --stats-bd: rgba(110, 168, 210, .30);
+    --type-bg: rgba(255, 255, 255, .80);
+    --type-bd: rgba(76, 140, 188, .48);
+    --type-shadow: 0 1px 4px rgba(96, 150, 190, .12);
+    --brand-c: rgba(48, 108, 152, .78);
+    --note-c: #62849B;
+    --dm-glow: rgba(62, 143, 196, .14);
+    --tile-bd: rgba(255, 255, 255, .85);
+    --tile-shadow: 0 3px 8px rgba(90, 145, 185, .22);
+    --num-bg: linear-gradient(180deg, rgba(30, 74, 108, .84), rgba(22, 58, 86, .92));
+    --char-bg: linear-gradient(160deg, #DCEDF9, #BEDCF0);
+    --char-ring: rgba(110, 168, 210, .45);
+    --char-shadow: 0 4px 12px rgba(90, 145, 185, .26);
+    --art-shadow: drop-shadow(0 12px 22px rgba(78, 136, 180, .30));
+    --foot-c: rgba(78, 130, 168, .62);
+    --foot-dm: rgba(62, 143, 196, .70);
   }
 
-  /* 外框：双线描边 + 四角圆点 */
-  .frame, .frame::after { position: absolute; border: 1.5px solid var(--line-deep); pointer-events: none; }
-  .frame { inset: 12px; border-radius: 18px; }
-  .frame::after { content: ""; inset: 5px; border-width: 1px; border-color: var(--line); border-radius: 14px; }
-  .corner { position: absolute; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--line-deep); background: var(--bg); }
-  .corner.tl { left: 7px; top: 7px; } .corner.tr { right: 7px; top: 7px; }
-  .corner.bl { left: 7px; bottom: 7px; } .corner.br { right: 7px; bottom: 7px; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--sky); }
+  body { font-family: var(--sans); color: var(--ink); font-size: 20px; line-height: 1.75; }
 
-  .main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 500px 1fr; gap: 32px; align-items: stretch; }
-  .left { display: flex; flex-direction: column; gap: 18px; min-height: 0; }
-  .right { display: flex; flex-direction: column; gap: 18px; min-width: 0; min-height: 0; }
+  #container {
+    position: relative; display: flex; flex-direction: column;
+    width: {{width}}px; height: {{height}}px; padding: 26px 38px 10px; overflow: hidden;
+    background: var(--bg);
+  }
+  /* 极淡的纹理，浅底上只做手感 */
+  #container::before {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: var(--grain);
+  }
 
-  /* 左侧：圆形法阵 + 武器立绘 */
-  .art { position: relative; flex: none; height: 420px; }
+  /* 外框：边框粗细/角线长度都跟着主题走 */
+  .frame { position: absolute; inset: 12px; border: var(--frame-bd); border-radius: 14px; pointer-events: none;
+    box-shadow: var(--frame-shadow); }
+  .frame::before, .frame::after { content: ""; position: absolute; width: var(--corner-size); height: var(--corner-size); border: var(--corner-bd); }
+  .frame::before { left: -1px; top: -1px; border-right: 0; border-bottom: 0; border-top-left-radius: 14px; }
+  .frame::after { right: -1px; bottom: -1px; border-left: 0; border-top: 0; border-bottom-right-radius: 14px; }
+
+  .main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 452px 1fr; gap: 30px; }
+  .left { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+  .right { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; }
+
+  /* ── 左侧立绘 ───────────────────────────── */
+  .art { position: relative; flex: 1 1 0; min-height: 300px; }
   .art svg.deco { position: absolute; inset: 0; width: 100%; height: 100%; }
-  .art-img { position: absolute; left: 50%; top: 50%; width: 62%; height: 62%; transform: translate(-50%, -50%); object-fit: contain; filter: drop-shadow(0 10px 16px rgba(40, 30, 20, .28)); }
-  .art-img.local { width: 70%; height: 86%; filter: drop-shadow(0 12px 14px rgba(40, 30, 20, .3)); }
-  .art-img.local.polearm, .art-img.local.claymore { height: 78%; }
+  /* 两套图案都在页面里，按主题切换，切主题时布局不会跳 */
+  .deco-azure { display: none; }
+  html[data-skin="azure"] .deco-parchment { display: none; }
+  html[data-skin="azure"] .deco-azure { display: block; }
 
-  /* 左侧：武器技能卡 */
-  .card { background: var(--card); border-radius: 10px; box-shadow: 0 2px 10px rgba(120, 100, 70, .08); border: 1px solid rgba(226, 216, 199, .6); }
-  .skill { flex: 1; min-height: 0; overflow: hidden; padding: 20px 26px 20px; }
-  .skill-name { font-size: 26px; font-weight: 700; color: var(--brown); letter-spacing: 1px; line-height: 1.3; }
-  .skill-body { margin-top: 10px; font-size: 15px; line-height: 1.85; color: var(--ink-soft); overflow-wrap: anywhere; }
+  .art-img {
+    position: absolute; left: 50%; top: 50%; width: 62%; height: 62%;
+    transform: translate(-50%, -50%); object-fit: contain;
+    filter: var(--art-shadow);
+  }
+  .art-img.local { width: 92%; height: 96%; }
+  /* 剑/长柄/弓的立绘本身细长，等比 contain 后显得小，单独放大 */
+  .art-img.local.sword, .art-img.local.polearm, .art-img.local.bow { width: 96%; height: 97%; }
+
+  /* ── 面板通用 ───────────────────────────── */
+  .panel {
+    position: relative;
+    background: var(--panel-bg);
+    border: 1px solid var(--panel-bd); border-radius: 11px;
+    box-shadow: var(--panel-shadow);
+  }
+  .panel::before { content: ""; position: absolute; left: 14px; right: 14px; top: -1px; height: 2px; border-radius: 2px;
+    background: linear-gradient(90deg, transparent, var(--panel-top), transparent); }
+
+  .sec-head { display: flex; align-items: center; gap: 10px; }
+  .sec-head .dm { width: 8px; height: 8px; flex: none; background: var(--blue); transform: rotate(45deg); border-radius: 1px;
+    box-shadow: 0 0 0 3px var(--dm-glow); }
+  .sec-head h2 { margin: 0; font-family: "HYWH", var(--sans); font-size: 18px; font-weight: 400; letter-spacing: 1px; color: var(--blue-deep); }
+  .sec-head .line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--panel-top), transparent); }
+  .sec-head .note { flex: none; font-size: 13px; letter-spacing: .5px; color: var(--note-c); }
+
+  /* ── 技能描述 ───────────────────────────── */
+  .skill { flex: 0 1 auto; min-height: 0; overflow: hidden; padding: 15px 22px 16px; }
+  .skill .sec-head h2 { font-size: 20px; letter-spacing: 1px; }
+  .skill-body { margin-top: 9px; font-size: 20px; line-height: 1.78; color: var(--ink-2); overflow-wrap: anywhere; }
   .skill-body p { margin: 0; }
-  .skill-body .hl { color: var(--hl); }
+  .skill-body .hl { color: var(--hl); font-weight: 700; }
 
-  /* 右侧：标题 */
-  .title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-  .title { margin: 4px 0 0; font-size: 42px; font-weight: 900; letter-spacing: 2px; line-height: 1.2; }
-  .brand { flex: none; margin-top: 10px; font-size: 22px; color: var(--brown); letter-spacing: 2px; opacity: .85; }
-  .meta { display: flex; align-items: center; gap: 22px; }
-  .stars { flex: none; display: flex; gap: 6px; }
-  .stars svg { width: 38px; height: 38px; filter: drop-shadow(0 2px 2px rgba(180, 120, 0, .25)); }
-  .flavor { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.6; color: var(--ink-soft); }
+  /* ── 右侧标题 ───────────────────────────── */
+  .crumb { display: flex; align-items: center; gap: 12px; }
+  .type { flex: none; display: inline-flex; align-items: center; height: 26px; padding: 0 12px;
+    border: 1px solid var(--type-bd); border-radius: 13px; background: var(--type-bg);
+    font-size: 13px; letter-spacing: 3px; color: var(--blue-deep); text-indent: 3px;
+    box-shadow: var(--type-shadow); }
+  .crumb .line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--panel-top), transparent); }
+  .brand { flex: none; font-size: 12px; letter-spacing: 3px; color: var(--brand-c); }
 
-  /* 右侧：属性框 */
-  .stats { display: flex; flex-wrap: wrap; gap: 14px 18px; padding: 4px; }
-  .stat { flex: 1 1 auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 16px; background: #fff; border: 1px solid var(--line); box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--line); font-size: 20px; line-height: 1.5; }
-  .stat.wide { flex-basis: 100%; }
-  .stat-k { flex: none; font-weight: 700; color: var(--brown); }
-  .stat-v { text-align: right; color: var(--ink-soft); white-space: nowrap; }
-  .stat.wide .stat-v { font-size: 16px; white-space: normal; }
+  .name-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .title { margin: 0; font-family: "HYWH", var(--sans); font-size: 50px; font-weight: 400; line-height: 1.16; letter-spacing: 1px;
+    color: var(--title-c); text-shadow: var(--title-shadow); }
 
-  /* 右侧：材料 / 推荐角色卡 */
-  .block { padding: 14px 40px 20px; }
-  .right > .block:last-child { flex: 1; }
-  .block h2 { margin: 0 0 14px; text-align: center; font-size: 26px; font-weight: 500; color: #4E4841; letter-spacing: 3px; }
-  .grid { display: grid; grid-template-columns: repeat(6, 72px); justify-content: space-between; row-gap: 16px; }
-  .tile { position: relative; width: 72px; height: 72px; border-radius: 8px; overflow: hidden; background: var(--r1); box-shadow: 0 2px 4px rgba(40, 30, 20, .18); }
-  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  /* ── 星级 + 风味文案 ─────────────────────── */
+  .sub { display: flex; align-items: center; gap: 18px; min-height: 0; }
+  .stars { flex: none; display: flex; gap: 3px; }
+  .stars svg { width: 30px; height: 30px; filter: drop-shadow(0 1px 2px rgba(190, 130, 20, .28)); }
+  .flavor { flex: 1; min-width: 0; margin: 0; font-size: 16px; line-height: 1.66; color: var(--flavor-c); text-shadow: var(--flavor-shadow); }
+
+  /* ── 属性条 ─────────────────────────────── */
+  .stats { display: flex; align-items: stretch; background: var(--stats-bg); border: 1px solid var(--stats-bd);
+    border-radius: 9px; overflow: hidden; }
+  .stat { position: relative; flex: 1 1 0; min-width: 0; padding: 8px 20px 10px; }
+  .stat + .stat::before { content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 1px;
+    background: linear-gradient(180deg, transparent, var(--line-2), transparent); }
+  .stat-k { display: block; font-size: 13.5px; line-height: 1.45; letter-spacing: 1px; color: var(--ink-3); }
+  .stat-v { display: block; margin-top: 1px; font-size: 22px; font-weight: 700; line-height: 1.32; letter-spacing: .5px;
+    color: var(--blue-deep); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .stat.wide .stat-v { font-size: 18px; font-weight: 500; color: var(--ink); white-space: normal; }
+
+  /* ── 材料 / 推荐角色 ─────────────────────── */
+  .block { padding: 13px 22px 15px; }
+  .grid { display: grid; grid-template-columns: repeat(6, 1fr); justify-items: center; row-gap: 14px; margin-top: 13px; }
+
+  /* 原神物品格：品质渐变底 + 内暗角 + 细白边 */
+  .tile { position: relative; width: 82px; height: 82px; border-radius: 9px; overflow: hidden;
+    border: 1px solid var(--tile-bd);
+    box-shadow: inset 0 -12px 18px rgba(0, 0, 0, .26), inset 0 1px 0 rgba(255, 255, 255, .28), var(--tile-shadow); }
+  .tile img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; display: block; }
   .tile.r1 { background: var(--r1); } .tile.r2 { background: var(--r2); } .tile.r3 { background: var(--r3); }
   .tile.r4 { background: var(--r4); } .tile.r5 { background: var(--r5); }
-  .tile .num { position: absolute; right: -20px; bottom: 7px; width: 66px; transform: rotate(-45deg); background: var(--hl); color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; letter-spacing: 0; }
-  .tile.char { background: linear-gradient(160deg, #E9DDCB, #D8C6AB); }
-  .tile.blank { background: #EDE5D9; box-shadow: none; display: flex; align-items: center; justify-content: center; gap: 7px; }
-  .tile.blank i { width: 8px; height: 8px; border-radius: 50%; background: #CDBFA8; }
-  .empty { margin: 0; padding: 20px 0 6px; text-align: center; font-size: 16px; color: #A89E8E; letter-spacing: 2px; }
-  .char-name { display: block; margin-top: 4px; font-size: 12px; line-height: 1.3; text-align: center; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* 数量：右下角半透明深色小块 */
+  .tile .num { position: absolute; z-index: 2; right: 0; bottom: 0; padding: 0 5px; min-width: 20px;
+    background: var(--num-bg);
+    border-top-left-radius: 8px; border-top: 1px solid rgba(255, 255, 255, .30); border-left: 1px solid rgba(255, 255, 255, .30);
+    font-size: 12px; font-weight: 600; line-height: 17px; color: #FFFFFF; text-align: center; }
 
-  .foot { position: relative; flex: none; margin-top: 12px; display: flex; justify-content: space-between; font-size: 12px; color: #A89E8E; }
+  .tile.char { border-radius: 50%; border: 3px solid #FFFFFF;
+    box-shadow: 0 0 0 1px var(--char-ring), var(--char-shadow);
+    background: var(--char-bg); }
+  .char-grid { display: flex; justify-content: center; align-items: flex-start; gap: 26px; margin-top: 13px; }
+  .char-cell { display: flex; flex-direction: column; align-items: center; width: 88px; }
+  .char-cell:only-child { width: auto; }
+  .char-cell:only-child .tile { width: 104px; height: 104px; }
+  .char-cell:only-child .char-name { margin-top: 10px; font-size: 15px; }
+  .char-name { display: block; margin-top: 8px; max-width: 100%; font-size: 13.5px; line-height: 1.25; text-align: center;
+    color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty { margin: 4px 0 2px; font-size: 14px; letter-spacing: 1px; color: var(--ink-3); }
+
+  /* ── 页脚 ───────────────────────────────── */
+  .foot { position: relative; flex: none; margin-top: 11px; padding-top: 8px; display: flex; align-items: center; gap: 10px;
+    font-size: 12px; letter-spacing: .4px; color: var(--foot-c); }
+  .foot .dm { width: 5px; height: 5px; background: var(--foot-dm); transform: rotate(45deg); flex: none; border-radius: 1px; }
+  .foot .line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--panel-top), transparent); }
 </style>
 </head>
 <body style="{{bodyStyle}}">
 <div id="container">
   <div class="frame"></div>
-  <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
 
   <svg width="0" height="0" style="position:absolute">
     <defs>
       <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#FFE266"/>
-        <stop offset="1" stop-color="#F4A60C"/>
+        <stop offset="0" stop-color="#FFE7A0"/>
+        <stop offset=".52" stop-color="#F5BE52"/>
+        <stop offset="1" stop-color="#DE9A22"/>
       </linearGradient>
-      <path id="spark" d="M0 -30 C3 -8 8 -3 30 0 C8 3 3 8 0 30 C-3 8 -8 3 -30 0 C-8 -3 -3 -8 0 -30Z"/>
-      <path id="gem" d="M0 -16 L9 0 L0 16 L-9 0Z"/>
+      <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity=".95"/>
+        <stop offset="46%" stop-color="#FFFFFF" stop-opacity=".55"/>
+        <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+      </radialGradient>
+      <!-- 星芒光色：按星级取金 / 紫 / 蓝，跟游戏里五星金紫四星的惯例一致 -->
+      <radialGradient id="ray5" cx="50%" cy="50%" r="50%">
+        <stop offset="0" stop-color="#F2CF83" stop-opacity=".72"/>
+        <stop offset="38%" stop-color="#E9BE63" stop-opacity=".36"/>
+        <stop offset="100%" stop-color="#E9BE63" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="ray4" cx="50%" cy="50%" r="50%">
+        <stop offset="0" stop-color="#B79BDE" stop-opacity=".58"/>
+        <stop offset="38%" stop-color="#9D7FCE" stop-opacity=".28"/>
+        <stop offset="100%" stop-color="#9D7FCE" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="ray3" cx="50%" cy="50%" r="50%">
+        <stop offset="0" stop-color="#7FB6DE" stop-opacity=".55"/>
+        <stop offset="38%" stop-color="#5E9CCB" stop-opacity=".26"/>
+        <stop offset="100%" stop-color="#5E9CCB" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="plate" x1="0" y1="0" x2=".55" y2="1">
+        <stop offset="0" stop-color="#FFFFFF"/>
+        <stop offset="54%" stop-color="#FBFDFF"/>
+        <stop offset="100%" stop-color="#E4F2FC"/>
+      </linearGradient>
+      <linearGradient id="beam" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0" stop-color="#FFFFFF" stop-opacity=".46"/>
+        <stop offset="55%" stop-color="#FFFFFF" stop-opacity=".18"/>
+        <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+      </linearGradient>
+      <!-- 45° 菱形细网格：原神 UI 的常见底纹，只提质感不抢内容 -->
+      <pattern id="mesh" width="24" height="24" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+        <path d="M0 0 H24 M0 0 V24" fill="none" stroke="#3D8AC0" stroke-width="1"/>
+      </pattern>
+      <radialGradient id="floor" cx="50%" cy="50%" r="50%">
+        <stop offset="0" stop-color="#4E97C9" stop-opacity=".38"/>
+        <stop offset="100%" stop-color="#4E97C9" stop-opacity="0"/>
+      </radialGradient>
+      <path id="gem" d="M0 -8 L5.6 0 L0 8 L-5.6 0Z"/>
+      <path id="spark" d="M0 -13 C1.4 -4 4 -1.4 13 0 C4 1.4 1.4 4 0 13 C-1.4 4 -4 1.4 -13 0 C-4 -1.4 -1.4 -4 0 -13Z"/>
     </defs>
   </svg>
 
   <div class="main">
     <section class="left">
       <div class="art">
-        <svg class="deco" viewBox="0 0 500 420">
-          <g fill="#E7DDCD">
-            <use href="#spark" transform="translate(70 70) scale(1.1)"/>
-            <use href="#spark" transform="translate(438 88) scale(1.2)"/>
-            <use href="#spark" transform="translate(60 350) scale(1)"/>
-            <use href="#spark" transform="translate(440 352) scale(.9)"/>
-            <use href="#spark" transform="translate(120 30) scale(.5)"/>
-            <use href="#spark" transform="translate(395 395) scale(.5)"/>
+        <!-- 图案 A（羊皮纸）：六颗米色星芒打底，米色圆盘压在上面，只露出四角 -->
+        <svg class="deco deco-parchment" viewBox="0 0 452 384">
+          <g fill="#E3D6BD">
+            <use href="#spark" transform="translate(63 64) scale(2.32)"/>
+            <use href="#spark" transform="translate(396 80) scale(2.53)"/>
+            <use href="#spark" transform="translate(54 320) scale(2.11)"/>
+            <use href="#spark" transform="translate(398 322) scale(1.90)"/>
+            <use href="#spark" transform="translate(108 27) scale(1.06)"/>
+            <use href="#spark" transform="translate(357 361) scale(1.06)"/>
           </g>
-          <circle cx="250" cy="210" r="190" fill="none" stroke="#E6DCCB" stroke-width="2"/>
-          <circle cx="250" cy="210" r="176" fill="#EFE7DA"/>
-          <circle cx="250" cy="210" r="164" fill="none" stroke="#FAF6EF" stroke-width="2"/>
-          <g fill="#F6F1E8" stroke="#DCCFBA" stroke-width="1.5">
-            <use href="#gem" transform="translate(250 20)"/>
-            <use href="#gem" transform="translate(250 400)"/>
-            <use href="#gem" transform="translate(60 210) rotate(90)"/>
-            <use href="#gem" transform="translate(440 210) rotate(90)"/>
+          <g transform="translate(226 186)">
+            <circle r="172" fill="none" stroke="#DCCEB4" stroke-width="2"/>
+            <circle r="159" fill="#EFE7D6"/>
+            <circle r="148" fill="none" stroke="#FBF6EA" stroke-width="2.4"/>
+          </g>
+          <g fill="#F7F1E3" stroke="#D9CBB2" stroke-width="1.6">
+            <use href="#gem" transform="translate(226 12) scale(1.8)"/>
+            <use href="#gem" transform="translate(226 360) scale(1.8)"/>
+            <use href="#gem" transform="translate(54 186) rotate(90) scale(1.8)"/>
+            <use href="#gem" transform="translate(398 186) rotate(90) scale(1.8)"/>
           </g>
         </svg>
+
+        <!-- 图案 B（蓝白）：徽章式瓷盘 + 刻度环 + 淡蓝星芒 -->
+        <svg class="deco deco-azure" viewBox="0 0 452 384">
+          <ellipse cx="226" cy="182" rx="232" ry="206" fill="url(#halo)" opacity=".35"/>
+          <g transform="translate(226 186)">
+            <circle r="190" fill="none" stroke="#4E93C4" stroke-width="7" stroke-dasharray="2 47.7" opacity=".7"/>
+            <circle r="176" fill="url(#plate)"/>
+            <circle r="176" fill="none" stroke="#6EA9CD" stroke-width="2.2" opacity=".72"/>
+            <circle r="168" fill="none" stroke="#FFFFFF" stroke-width="3"/>
+            <circle r="176" fill="none" stroke="#FFFFFF" stroke-width="6" opacity=".45"/>
+            <circle r="152" fill="none" stroke="#8FBBD8" stroke-width="1" opacity=".38"/>
+            <circle r="140" fill="none" stroke="#8FBBD8" stroke-width="1" stroke-dasharray="1 6" opacity=".42"/>
+            <circle r="96" fill="none" stroke="#8FBBD8" stroke-width="1" opacity=".22"/>
+            <path d="M0 -96 C3.6 -26 15 -14 74 0 C15 14 3.6 26 0 96 C-3.6 26 -15 14 -74 0 C-15 -14 -3.6 -26 0 -96Z"
+                  fill="#9AC8E6" opacity=".30"/>
+          </g>
+          <g fill="#9BC8E2">
+            <use href="#spark" transform="translate(63 64) scale(2.45)" opacity=".62"/>
+            <use href="#spark" transform="translate(396 80) scale(2.7)" opacity=".55"/>
+            <use href="#spark" transform="translate(54 320) scale(2.2)" opacity=".52"/>
+            <use href="#spark" transform="translate(398 322) scale(2.05)" opacity=".48"/>
+            <use href="#spark" transform="translate(108 27) scale(1.15)" opacity=".40"/>
+            <use href="#spark" transform="translate(357 361) scale(1.15)" opacity=".40"/>
+          </g>
+          <g fill="#4E93C4">
+            <use href="#gem" transform="translate(226 2) scale(1.2)" opacity=".75"/>
+            <use href="#gem" transform="translate(226 370) scale(1.2)" opacity=".75"/>
+            <use href="#gem" transform="translate(42 186) rotate(90) scale(1.2)" opacity=".75"/>
+            <use href="#gem" transform="translate(410 186) rotate(90) scale(1.2)" opacity=".75"/>
+          </g>
+          <ellipse cx="226" cy="330" rx="118" ry="13" fill="url(#floor)"/>
+        </svg>
+
         {{if image}}<img class="art-img{{if local}} local{{/if}} {{artType}}" src="{{image}}" referrerpolicy="no-referrer">{{/if}}
       </div>
 
       {{if skillName || skillDesc}}
-      <div class="card skill">
-        {{if skillName}}<div class="skill-name">{{skillName}}</div>{{/if}}
+      <div class="panel skill">
+        <div class="sec-head">
+          <i class="dm"></i><h2>{{skillName}}</h2><span class="line"></span>
+        </div>
         {{if skillDesc}}<div class="skill-body">{{@ skillDesc}}</div>{{/if}}
       </div>
       {{/if}}
     </section>
 
     <section class="right">
-      <div class="title-row">
-        <h1 class="title">「{{if type}}{{type}}· {{/if}}{{name}}」</h1>
+      <div class="crumb">
+        {{if type}}<span class="type">{{type}}</span>{{/if}}
+        <span class="line"></span>
         <span class="brand">观测枢</span>
       </div>
 
-      <div class="meta">
+      <div class="name-row">
+        <h1 class="title">{{name}}</h1>
+      </div>
+
+      <div class="sub">
         {{if stars.length}}
         <div class="stars">
-          {{each stars}}<svg viewBox="-16 -16 32 32"><path d="M0 -14 L4.1 -5.6 L13.3 -4.3 L6.7 2.1 L8.2 11.3 L0 7 L-8.2 11.3 L-6.7 2.1 L-13.3 -4.3 L-4.1 -5.6Z" fill="url(#gold)" stroke="#F4B21A" stroke-width="2" stroke-linejoin="round"/></svg>{{/each}}
+          {{each stars}}<svg viewBox="-16 -16 32 32"><path d="M0 -13.6 L4 -5.4 L13 -4.2 L6.6 2 L8 11 L0 6.8 L-8 11 L-6.6 2 L-13 -4.2 L-4 -5.4Z" fill="url(#gold)" stroke="rgba(255,248,224,.9)" stroke-width="1.2" stroke-linejoin="round"/></svg>{{/each}}
         </div>
         {{/if}}
         {{if flavor}}<p class="flavor">{{flavor}}</p>{{/if}}
@@ -157,15 +416,15 @@
       {{if base.length || obtain}}
       <div class="stats">
         {{each base b}}
-        <div class="stat"><span class="stat-k">{{b.key}}:</span><span class="stat-v">{{b.value}}</span></div>
+        <div class="stat"><span class="stat-k">{{b.key}}</span><span class="stat-v">{{b.value}}</span></div>
         {{/each}}
-        {{if obtain}}<div class="stat{{if obtainWide}} wide{{/if}}"><span class="stat-k">获取途径:</span><span class="stat-v">{{obtain}}</span></div>{{/if}}
+        {{if obtain}}<div class="stat{{if obtainWide}} wide{{/if}}"><span class="stat-k">获取途径</span><span class="stat-v">{{obtain}}</span></div>{{/if}}
       </div>
       {{/if}}
 
       {{if materials.length}}
-      <div class="card block">
-        <h2>升级材料{{if days}}（{{days}}）{{/if}}</h2>
+      <div class="panel block">
+        <div class="sec-head"><i class="dm"></i><h2>升级材料</h2><span class="line"></span>{{if days}}<span class="note">{{days}}</span>{{/if}}</div>
         <div class="grid">
           {{each materials m}}
           <div class="tile r{{m.rarity || 1}}">
@@ -177,17 +436,16 @@
       </div>
       {{/if}}
 
-      <div class="card block">
-        <h2>推荐角色</h2>
+      <div class="panel block">
+        <div class="sec-head"><i class="dm"></i><h2>推荐角色</h2><span class="line"></span><span class="note">观测枢推荐</span></div>
         {{if characters.length}}
-        <div class="grid">
+        <div class="char-grid">
           {{each characters c}}
-          <div>
+          <div class="char-cell">
             <div class="tile char">{{if c.img}}<img src="{{c.img}}" referrerpolicy="no-referrer">{{/if}}</div>
             <span class="char-name">{{c.name}}</span>
           </div>
           {{/each}}
-          {{each blanks}}<div class="tile blank"><i></i><i></i><i></i></div>{{/each}}
         </div>
         {{else}}
         <p class="empty">观测枢暂未收录推荐角色</p>
@@ -197,23 +455,24 @@
   </div>
 
   <footer class="foot">
+    <i class="dm"></i>
     <span>数据来源：米游社观测枢，内容版权归米哈游所有</span>
+    <span class="line"></span>
     <span>{{time}}</span>
   </footer>
 </div>
 
 <script>
-/** 技能卡排版：描述长时先压缩立绘区（420→300），再在 11~17px 之间调整字号填满技能卡 */
+/** 技能卡排版：按剩余高度缩字号（20→14），用 scrollHeight 量内容，不能用被压缩的 offsetHeight */
 (function () {
-  var art = document.querySelector('.art');
+  var left = document.querySelector('.left');
   var body = document.querySelector('.skill-body');
   var card = document.querySelector('.skill');
-  if (!art || !body || !card) return;
-  var fits = function () { return card.scrollHeight <= card.clientHeight; };
-  for (var h = 420; h > 300 && !fits(); h -= 10) art.style.height = h - 10 + 'px';
-  var size = 15;
-  while (size < 17 && fits()) body.style.fontSize = (size += 0.5) + 'px';
-  while (size > 11 && !fits()) body.style.fontSize = (size -= 0.5) + 'px';
+  if (!left || !body || !card) return;
+  var avail = Math.max(240, left.clientHeight - 300 - 14);
+  var size = 20;
+  body.style.fontSize = size + 'px';
+  while (size > 14 && card.scrollHeight > avail) { size -= 0.5; body.style.fontSize = size + 'px'; }
 })();
 (function () {
   var cfg = {{@ pageCfg}};
@@ -226,7 +485,7 @@
     if (/^file:/i.test(src)) return;
     if (src.indexOf('//') === 0) src = 'https:' + src;
     if (!/^https?:\/\//i.test(src)) { img.remove(); return; }
-    if (cfg.imgProcess && src.indexOf('x-oss-process') < 0 && !/\.gif($|\?)/i.test(src)) {
+    if (src.indexOf('x-oss-process') < 0 && !/\.gif($|\?)/i.test(src)) {
       try {
         if ((cfg.imgHosts || []).indexOf(new URL(src).hostname) >= 0) {
           src += (src.indexOf('?') < 0 ? '?' : '&') + 'x-oss-process=' + cfg.imgProcess;

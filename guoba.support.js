@@ -18,7 +18,7 @@ const schemas = [
 
   { component: 'Divider', label: '查询范围' },
   { field: 'skipCategories', label: '不响应的分类', component: 'GTags', bottomHelpMessage: '这些分类交给其他插件处理，默认为空；比如想让角色图鉴继续交给喵喵插件可以加上「角色」', componentProps: { allowAdd: true, allowDel: true } },
-  { field: 'excludeCategories', label: '不收录的分类', component: 'GTags', bottomHelpMessage: '这些分类整个不收录：不查询、不拉详情、不出图，#图鉴分类 里也不显示；默认是成就、任务、地图文本、教程、洞天、NPC&商店、活动、深境螺旋、幻想真境剧诗、幽境危战；从这里删掉的分类要发 #图鉴更新 才会恢复', componentProps: { allowAdd: true, allowDel: true } },
+  { field: 'excludeCategories', label: '不收录的分类', component: 'GTags', bottomHelpMessage: '这些分类整个不收录：不查询、不拉详情、不出图，#图鉴分类 里也不显示；默认是成就、任务、地图文本、教程、洞天、NPC&商店、活动、深境螺旋、幻想真境剧诗、幽境危战、秘境；从这里删掉的分类要发 #图鉴更新 才会恢复', componentProps: { allowAdd: true, allowDel: true } },
   { field: 'bareCategories', label: '可直接查询的分类', component: 'GTags', bottomHelpMessage: '直接发名称只对这些分类生效，其余分类要发 #名称图鉴', componentProps: { allowAdd: true, allowDel: true } },
   { field: 'strictTitles', label: '严格条目', component: 'GTags', bottomHelpMessage: '日常用词或与其他插件指令重名的条目，只认 #名称图鉴 / #图鉴名称', componentProps: { allowAdd: true, allowDel: true } },
 
@@ -27,8 +27,12 @@ const schemas = [
   { field: 'imageCacheCron', label: '定时清理图片缓存', component: 'EasyCron', bottomHelpMessage: '用选择器选时间，默认每周三凌晨 4 点，保存后立即生效；留空不定时清理。注意：按周选时，选择器里「近十次执行时间」会显示成后一天（锅巴预览的已知问题），实际按你勾选的星期执行', componentProps: { placeholder: '0 4 ? * 4', hideSecond: true } },
   { field: 'render.quality', label: '图片质量', component: 'InputNumber', bottomHelpMessage: 'JPEG 质量 1~100', componentProps: { min: 1, max: 100, placeholder: '90' } },
   { field: 'weapon.artDir', label: '武器立绘目录', component: 'Input', bottomHelpMessage: '喵喵插件的武器立绘目录（相对 Yunzai 根目录），找不到时用观测枢图标' },
+  { field: 'weapon.skin', label: '武器卡配色', component: 'Select', bottomHelpMessage: '随机：每次出图随机挑一个；也可以固定成羊皮纸+暗金或快乐蓝白', componentProps: { options: [{ label: '随机', value: 'random' }, { label: '羊皮纸 + 暗金', value: 'parchment' }, { label: '快乐蓝白', value: 'azure' }] } },
+  { field: 'character.skin', label: '角色卡配色', component: 'Select', bottomHelpMessage: '角色立绘卡（概览/天赋/命之座）的配色，规则同上', componentProps: { options: [{ label: '随机', value: 'random' }, { label: '羊皮纸 + 暗金', value: 'parchment' }, { label: '快乐蓝白', value: 'azure' }] } },
+  { field: 'card.skin', label: '通用卡配色', component: 'Select', bottomHelpMessage: '食物、圣遗物、敌人等通用卡片的配色，规则同上', componentProps: { options: [{ label: '随机', value: 'random' }, { label: '羊皮纸 + 暗金', value: 'parchment' }, { label: '快乐蓝白', value: 'azure' }] } },
 
   { component: 'Divider', label: '数据缓存' },
+  { field: 'monster.nanoka.enable', label: '原魔精确数值', component: 'Switch', bottomHelpMessage: '从 nanoka.cc 补原魔的精确 HP / 攻击 / 防御 / 元素精通和八项伤害抗性（观测枢只有「120.69w」「水抗较高」这类约数）。仅对「敌人」分类生效；拿不到时自动退回观测枢数据，不影响出图' },
   { field: 'api.timeout', label: '请求超时（毫秒）', component: 'InputNumber', componentProps: { min: 1000, max: 120000, placeholder: '15000' } },
   { field: 'api.indexTTL', label: '目录缓存（秒）', component: 'InputNumber', componentProps: { min: 600, placeholder: '21600' } },
   { field: 'api.detailTTL', label: '详情缓存（秒）', component: 'InputNumber', componentProps: { min: 600, placeholder: '43200' } }

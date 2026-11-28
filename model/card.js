@@ -42,6 +42,43 @@ const rowsBlock = (title, rows, cls = '') => {
   const body = rows.filter(r => r.html).map(r => `<div class="row"><span class="row-k">${esc(r.k)}</span><div class="row-v rich">${r.html}</div></div>`).join('')
   return body ? block(title, `<div class="fit">${body}</div>`, cls) : ''
 }
+
+/** 数值（带千分位、小数、百分号）切开：数字部分包成 <b>，其余原样，用来突出奇怪/美味之间唯一真正不同的地方 */
+const NUM_RE = /\d[\d,.]*(?:\.\d+)?\s*[%％]?/g
+const markNums = s => s.replace(NUM_RE, m => `<b>${m}</b>`)
+
+/** 多条同构文本（各品质料理效果）求公共部分：按句拆开，位置和字面都一致的句子抽出来只留一句 */
+const splitSentences = s => s.match(/[^。；;]+[。；;]?/g) || [s]
+// 比较时忽略标点差异（「时，仅」和「时仅」是同一句话，原文本身就不统一）
+const normSentence = s => s.replace(/[\s，,、]/g, '')
+export function diffLines (texts) {
+  const lists = texts.map(t => splitSentences(String(t || '').trim()))
+  const keys = lists.map(l => l.map(normSentence))
+  const n = Math.min(...lists.map(l => l.length))
+  // 前缀一致 → 公共前句；后缀一致 → 公共后句（通常都是「多人游戏时…」这类套话）
+  let head = 0
+  while (head < n && keys.every(k => k[head] === keys[0][head])) head++
+  let tail = 0
+  while (tail < n - head && keys.every(k => k[k.length - 1 - tail] === keys[0][keys[0].length - 1 - tail])) tail++
+  const kept = lists.map((l, i) => l.slice(head, l.length - tail).join('').trim())
+  const common = { head: lists[0].slice(0, head).join(''), tail: lists[0].slice(lists[0].length - tail).join('') }
+  // 抽出来的公共句反而更长，说明各条本来就不一样，退化成整句高亮
+  const short = kept.every(k => k && k.length <= texts[0].length)
+  return short ? { kept, common } : { kept: texts.map(t => String(t || '').trim()), common: { head: '', tail: '' } }
+}
+
+/** 各品质效果：共用的开头/结尾收成一句灰字，中间真正不同的部分按数值高亮 */
+function effectRows (items, single) {
+  const texts = items.map(i => i.effect.join(' ') || '')
+  const { kept, common } = items.length > 1 ? diffLines(texts) : { kept: texts, common: { head: '', tail: '' } }
+  const rows = items.map((i, idx) => {
+    const head = i.tier === '特色' && !single ? `<p class="dish-name"><b>${esc(i.name)}</b>${i.obtain ? `（${esc(i.obtain)}）` : ''}</p>` : ''
+    return { k: single ? '效果' : i.tier, html: head + `<p>${markNums(esc(kept[idx] || '—'))}</p>` }
+  })
+  const tail = [common.head, common.tail].filter(Boolean).join('')
+  return { rows, common: tail, commonVisible: !!tail }
+}
+
 const iconsBlock = (title, items, cls = '') => {
   const body = items.filter(i => i.name || i.img).map(i =>
     `<div class="icon-cell"><div class="tile">${i.img ? `<img src="${esc(i.img)}">` : ''}${i.num ? `<span class="num">${esc(i.num)}</span>` : ''}</div><span class="icon-name">${esc(i.name)}</span></div>`
@@ -204,6 +241,29 @@ function dishCard (entry, content, dish, normal) {
   }
 }
 
+/** 食物右栏「料理数据」卡：品质效果表 + 加工材料，合成一张大卡 */
+function recipeBlock (rows, note, mats) {
+  const body = rows.map(r => `<div class="row"><span class="row-k">${r.k}</span><div class="row-v rich">${r.html}</div></div>`).join('')
+  const noteHtml = note ? `<p class="eff-note">${note}</p>` : ''
+  const matItems = (mats || []).map(m => `<div class="mat-item"><div class="tile">${m.img ? `<img src="${esc(m.img)}" referrerpolicy="no-referrer">` : ''}${m.num ? `<span class="num">${esc(m.num)}</span>` : ''}</div><span class="icon-name">${esc(m.name)}${m.num ? ' ×' + esc(m.num) : ''}</span></div>`).join('')
+  const matHtml = mats && mats.length
+    ? `<div class="recipe-sub"><span class="sub-label">加工材料</span><span class="sub-line"></span></div><div class="mat-grid" style="--cols: ${Math.min(mats.length, 4)}">${matItems}</div>`
+    : ''
+  return `<div class="card block recipe"><h2>料理数据</h2><div class="fit">${body}</div>${noteHtml}${matHtml}</div>`
+}
+
+/** 食物左栏「档案」卡：描述文字 + 特色料理图标，两者合成一张，不再各占一个空盒子 */
+function dossierBlock (desc, specials) {
+  // desc 本身就是 HTML 片段（<p>…</p>），不能再 esc
+  const text = desc ? `<div class="dossier-desc rich">${desc}</div>` : ''
+  // 特色料理用网格均分整行宽度：2 个就各占一半，不会只堆在左边
+  const sp = specials.length
+    ? `<div class="dossier-sub">特色料理</div><div class="dish-grid" style="--cols: ${Math.min(specials.length, 3)}">${specials.map(x => `<div class="dish-item"><div class="tile"><img src="${esc(x.img || '')}" referrerpolicy="no-referrer"></div><span class="icon-name">${esc(x.name)}</span></div>`).join('')}</div>`
+    : ''
+  if (!text && !sp) return ''
+  return `<div class="card block dossier"><h2>菜肴档案</h2>${text}${sp}</div>`
+}
+
 function food (entry, content, { dish, iconOf, matIcon } = {}) {
   const title = strip(entry.title)
   const tierOf = n => n.startsWith('奇怪的') ? '奇怪' : n.startsWith('美味的') ? '美味' : n === title ? '普通' : '特色'
@@ -215,10 +275,8 @@ function food (entry, content, { dish, iconOf, matIcon } = {}) {
   const focus = dish && items.find(i => i.name === dish)
   if (focus && focus !== normal) return dishCard(entry, content, focus, normal)
   const single = items.length === 1
-  const rows = items.map(i => ({
-    k: single ? '效果' : i.tier,
-    html: (i.tier === '特色' && !single ? `<p><b>${esc(i.name)}</b>${i.obtain ? `（${esc(i.obtain)}）` : ''}</p>` : '') + i.effect.map(t => `<p>${esc(t)}</p>`).join('')
-  }))
+  const eff = effectRows(items, single)
+  const rows = eff.rows
   const specials = single ? [] : items.filter(i => i.tier === '特色').map(i => ({ name: i.name, img: i.img }))
   return {
     kind: '食物',
@@ -226,8 +284,11 @@ function food (entry, content, { dish, iconOf, matIcon } = {}) {
     stars: normal.star || starOf(tag(entry, '食物星级', '星级')),
     art: { mode: 'circle', images: [normal.img || content.icon] },
     chips: [chip('获得方式', normal.obtain || normal.proceed), chip('食谱获取', normal.recipe)],
-    left: textBlock('', normal.desc, 'grow') + iconsBlock('特色料理', specials, 'round'),
-    right: rowsBlock('料理效果', rows, 'grow') + matsBlock(normal.mats)
+    // 左栏一张「档案」卡：描述 + 特色料理，右侧一张卡：效果表 + 材料
+    left: dossierBlock(normal.desc, specials),
+    // 各品质共用的套话收成一行灰字，不必四行重复
+    effNote: eff.commonVisible ? esc(eff.common) : '',
+    right: recipeBlock(rows, eff.commonVisible ? esc(eff.common) : '', normal.mats)
   }
 }
 
@@ -262,27 +323,148 @@ function item (entry, content, { matIcon } = {}) {
 }
 
 /** 新版敌人：monster_base_info（属性 / 掉落 / 预览图）+ 攻略方法 / 背景故事 / 数据参考模块 */
-function newMonster (entry, content, { matIcon = () => '' } = {}) {
+/**
+ * 原魔卡：不要攻略方法（篇幅占七到八成，且多为编辑写的长文），改成数据面板式。
+ * 版面：左侧立绘 + 背景故事；右侧上方属性条（元素/生命/抗性），中间掉落物，底部攻击方式。
+ */
+/** 原魔数据面板：属性三格 + 抗性 + 攻击方式 + 出没 + 掉落，拼成 left 的 HTML */
+function monsterPanel ({ stats, resist, resistRows = [], attackList, where, extraTables = [] }) {
+  const statCells = stats.map(s => `<div class="mstat-cell${s.cls === 'el' ? ' is-el' : ''}${s.cls === 'hp' ? ' hp' : ''}${s.cls === 'hp2' ? ' hp2' : ''}"><span class="mstat-k">${esc(s.k)}</span><span class="mstat-v rich">${s.v}</span></div>`).join('')
+  const moves = attackList.length
+    ? `<div class="card block moves"><h2>攻击方式</h2><div class="move-list">${attackList.map(a => `<span class="move">${esc(a)}</span>`).join('')}</div></div>`
+    : ''
+  // 抗性：有八项精确数值就排成色块条（负抗标绿、高抗标红），没有就用观测枢的文字描述
+  const resistHtml = resistRows.length
+    ? `<div class="card block resist"><h2>伤害抗性</h2><div class="resist-grid">${resistRows.map(r => {
+        // 只有负抗（易伤）才高亮，正抗统一中性色，否则满屏红看不出重点
+        const cls = r.v < 0 ? 'low' : r.v >= 70 ? 'high' : 'zero'
+        return `<div class="resist-cell ${cls}"><span class="resist-el">${esc(r.k)}</span><span class="resist-val">${r.v > 0 ? '+' : ''}${r.v}%</span></div>`
+      }).join('')}</div></div>`
+    : (resist
+        ? `<div class="card block resist"><h2>抗性</h2><div class="resist-text rich">${resist}</div></div>`
+        : '')
+  // 其余形态的数据表（多阶段 Boss），横向排列
+  const extraHtml = extraTables.length
+    ? `<div class="card block extra-stats"><h2>其他形态</h2><div class="extra-list">${extraTables.map(t => `<div class="extra-row"><span class="extra-name">${esc(t.name)}</span><span class="extra-hp">${esc(t.hp)}${t.rel ? '　' + esc(t.rel) : ''}</span></div>`).join('')}</div></div>`
+    : ''
+  const whereHtml = where
+    ? `<div class="where"><span class="where-k">出没</span><span class="where-v">${esc(where)}</span></div>`
+    : ''
+  // 列数跟着格数走：3 格三列、5 格五列
+  return `<div class="mstat" style="--cols: ${stats.length}">${statCells}</div>${extraHtml}${resistHtml}${moves}${whereHtml}`
+}
+
+/** 原魔掉落物：单独一张通栏卡，放 bottom */
+function monsterDrops (drops, cols) {
+  if (!drops || !drops.length) return ''
+  const items = drops.map(d => `<div class="drop-item"><div class="tile">${d.img ? `<img src="${esc(d.img)}" referrerpolicy="no-referrer">` : ''}${d.num ? `<span class="num">${esc(d.num)}</span>` : ''}</div><span class="icon-name">${esc(d.name)}</span></div>`).join('')
+  return `<div class="card block drops-area"><h2>掉落物品</h2><div class="drop-grid" style="--cols: ${cols || 6}">${items}</div></div>`
+}
+
+/** 多元素 Boss 的元素字段可能是「岩，水，冰，火，雷」，拆成小标签，别把格子撑高 */
+function elTags (raw) {
+  // 原始值可能带 <p> 等标签（多元素 Boss 常见），先剥掉再拆
+  const plain = String(raw || '').replace(/<[^>]+>/g, '')
+  const list = plain.split(/[，,、\s\/]+/).map(s => s.trim()).filter(Boolean)
+  if (!list.length) return '—'
+  if (list.length === 1) return esc(list[0])
+  return list.map(e => `<i class="el-tag">${esc(e)}</i>`).join('')
+}
+
+/**
+ * 观测枢的生命值字段有两种写法：
+ *   「世界8(93级)：120.69w / 世界9(103级)：176.71w」——普通敌人，按世界等级给
+ *   「TPS(20级)：41.25k」——TPS 测算模式，这里的 20 级是**该模式的基准等级**，不是怪物等级
+ * 直接照搬容易让人误读成「怪物只有 20 级」，所以把 TPS 的说法改成「TPS 测算 · 基准 20 级」。
+ */
+function hpText (raw) {
+  const t = strip(String(raw || '').replace(/\[\d+\]/g, ''))
+  const m = t.match(/^TPS\s*[（(]\s*(\d+)\s*级\s*[)）]\s*[：:]\s*(.+)$/)
+  if (!m) return t
+  return `${m[2]}（TPS 测算 · 基准 ${m[1]} 级）`
+}
+
+function newMonster (entry, content, opts = {}) {
+  const { matIcon = () => '' } = opts
   const base = widget(content, w => w.id === 'monster_base_info')?.data
   if (!base) return null
   const attr = kv(base.attr)
   const story = widget(content, w => w.module === '背景故事')?.data || {}
-  const stats = kv(widget(content, w => w.id === 'equipment_growth_info' && w.module.includes('数据'))?.data?.list?.[0]?.attr)
-  const drops = (base.feedback || []).map(f => { const name = strip(f.nickname); return { name, img: matIcon(name) || f.img, num: Number(f.amount) > 0 ? String(f.amount) : '' } })
+  const storyKv = kv(story.attr)
+  // 数据参考可能有「多张表」：多阶段 / 多形态 Boss 各一份（如烁晶之人 + 斯露德），
+  // 以前只取第一张会漏掉其余形态的数值
+  const statTables = (widget(content, w => w.id === 'equipment_growth_info' && w.module.includes('数据'))?.data?.list || [])
+    .map(t => ({ name: strip(t.tab_name), kv: kv(t.attr) }))
+    .filter(t => t.kv['生命值'] || t.kv['抗性信息'] || t.kv['相对生命值'])
+  const stats = statTables[0]?.kv || {}
+  const where = strip(
+    widget(content, w => w.id === 'timeline_base_info')?.data?.list?.[0]?.attr?.[0]?.value
+  )
+  const drops = (base.feedback || []).map(f => {
+    const name = strip(f.nickname)
+    return { name, img: matIcon(name) || f.img, num: Number(f.amount) > 0 ? String(f.amount) : '' }
+  })
+  const element = attr['元素'] || tag(entry, '元素')
+  // 掉落物按数量决定排几列：13 个以上 6 列、9 个以上 5 列，其余 4 列
+  // 横版 1280 宽，8 列能把 13~15 个掉落压到 2 行
+  const dropCols = drops.length > 12 ? 8 : drops.length > 8 ? 6 : 4
+  const attacks = strip(attr['攻击方式'])
+  const attackList = attacks ? attacks.split(/[、,，]/).map(s => s.trim()).filter(Boolean) : ''
+  // 属性三格：元素 / 生命值 / 相对生命值
+  // nanoka 有精确数值时优先用它（观测枢只有「120.69w」这种约数），拿不到就退回观测枢原话
+  // nanoka 数值只给原魔用，其他分类即便传进来也忽略
+  const nx = (entry.path?.[entry.path.length - 1] === '敌人' ? opts.nano : null) || null
+  const fmt = n => n == null ? '' : Number(n).toLocaleString('en-US')
+  const statCells = nx
+    ? [
+        { k: '元素', v: elTags(element), cls: 'el' },
+        { k: '生命值 (Lv.100)', v: fmt(nx.hp) || '—', cls: 'hp' },
+        { k: '攻击力', v: fmt(nx.atk) || '—', cls: 'hp2' },
+        { k: '防御力', v: fmt(nx.def) || '—', cls: 'hp2' },
+        { k: '元素精通', v: String(nx.em ?? 0), cls: 'hp2' }
+      ]
+    : [
+        { k: '元素', v: elTags(element), cls: 'el' },
+        { k: '生命值', v: hpText(stats['生命值']) || '—', cls: 'hp' },
+        { k: '相对生命值', v: stats['相对生命值'] || '—', cls: 'hp2' }
+      ]
+  // 回退路径下，多形态 Boss 把其余表也带上（表名当小标题），不然只有第一形态有数据
+  const extraTables = nx ? [] : statTables.slice(1).map(t => ({
+    name: t.name,
+    // 这里是纯文本行，直接把所有标签剥掉（原值带 <p>）
+    hp: hpText(t.kv['生命值']),
+    // 原始值可能带 <p>，这里只要纯文本
+    rel: strip(t.kv['相对生命值'] || '')
+  }))
   return {
     kind: '原魔',
     name: entry.title,
     stars: 0,
+    // 背景故事放摘要位（立绘下方），不再让顶部堆一大段
     summary: strip(story.rich_text),
-    art: { mode: 'frame', images: [base.list?.[0]?.image || content.icon] },
-    chips: [chip('类型', tag(entry, '类型')), chip('元素', attr['元素'] || tag(entry, '元素')), chip('所在区域', attr['所在区域'])],
-    left: textBlock('攻略方法', clean(widget(content, w => w.module === '攻略方法')?.data?.rich_text), 'grow'),
-    right: iconsBlock('掉落物品', drops) + rowsBlock('', [
-      { k: '生命值', html: stats['生命值'] },
-      { k: '抗性', html: stats['抗性信息'] },
-      { k: '攻击方式', html: attr['攻击方式'] },
-      { k: '备注', html: kv(story.attr)['备注'] }
-    ], 'grow')
+    // 图片优先级：nanoka 官方图标（纯色底头部特写，静态图里最清楚）→ 米游社立绘（实机 GIF 首帧，偏灰）
+    art: { mode: 'frame', images: [nx?.icon || base.list?.[0]?.image || content.icon].filter(Boolean) },
+    // 元素在属性格里已有一份，顶部 chips 不再重复
+    chips: [chip('类型', tag(entry, '类型')), chip('所在区域', attr['所在区域'])],
+    statCells,
+    // 有精确抗性就用八项数值，没有就退回观测枢的文字描述
+    resist: stats['抗性信息'] || '',
+    resistRows: nx?.resist?.length ? nx.resist : [],
+    extraTables,
+    // 有第三方精确数值时在页脚标出来源，避免读者以为是观测枢自己的数据
+    nanoNote: nx ? '数值来自 nanoka' : '',
+    where,
+    attackList,
+    drops,
+    note: storyKv['备注'] || '',
+    isMonster: true,
+    // 立绘放左栏，故事进右栏标题区，属性面板在右栏，掉落通栏在最下
+    artSide: true,
+    // 面板走 left，竖版拼接和分页都能自动带上
+    dropCols,
+    left: '',
+    right: monsterPanel({ stats: statCells, resist: stats['抗性信息'] || '', resistRows: nx?.resist || [], attackList, where, extraTables }),
+    bottom: monsterDrops(drops, dropCols)
   }
 }
 
@@ -389,14 +571,33 @@ function domain (entry, content, opts = {}) {
 
 const SET_NAMES = { 1: '一件套', 2: '两件套', 4: '四件套' }
 
-function artifact (entry, content, { pieceArt } = {}) {
+/**
+ * 获取途径：原文是「秘境名：掉落条件；另一条件」混在段落里的长文本，
+ * 拆成一条条带图标的来源。observation 站的词条卡里有 data-entry-img，正好当图标。
+ */
+
+
+
+
+/** 圣遗物底部：部件横排 + 适用角色，做成一张通栏卡 */
+function artifactBottom (pieces, chars) {
+  if (!pieces.length && !chars.length) return ''
+  const cells = pieces.map(p => `<div class="piece"><div class="piece-art">${p.img ? `<img src="${esc(p.img)}" referrerpolicy="no-referrer">` : ''}</div><div class="piece-name">${esc(p.name)}</div><div class="piece-slot">${esc(p.slot)}</div></div>`).join('')
+  const charCells = chars.map(c => `<div class="icon-cell"><div class="tile round"><img src="${esc(c.img)}" referrerpolicy="no-referrer"></div><span class="icon-name">${esc(c.name)}</span></div>`).join('')
+  return `<div class="card block pieces-area">${pieces.length ? `<div class="pieces">${cells}</div>` : ''}${chars.length ? `<div class="chars"><span class="chars-label">适用角色</span><div class="icons">${charCells}</div></div>` : ''}</div>`
+}
+
+function artifact (entry, content, { pieceArt, matIcon } = {}) {
   const ws = Array.isArray(content?.widgets) ? content.widgets : []
   const info = {}
   let pieces = []
   let chars = []
   const base = ws.find(w => w.id === 'rich_base_info')
   if (base) {
-    for (const x of base.data?.list || []) info[strip(x.key)] = clean([].concat(x.value ?? []).join(''))
+    for (const x of base.data?.list || []) {
+      const raw = [].concat(x.value ?? []).join('')
+      info[strip(x.key)] = clean(raw)
+    }
     // 部位名一般是模块名；个别套装（如烬城勇者绘卷）模块名是空的，部位写在 name.key 里（「生之花：」）
     pieces = ws.filter(w => w.id === 'artifact_list_v2').map(w => ({
       slot: strip(w.module) || strip(w.data?.name?.key).replace(/[：:]$/, ''),
@@ -430,9 +631,13 @@ function artifact (entry, content, { pieceArt } = {}) {
     summary: rarity ? `稀有度：${rarity}` : '',
     art: null,
     chips: [],
-    left: textBlock('获取途径', info['获取途径'], 'grow'),
+    left: '',
     right: rowsBlock('套装效果', sets, 'grow'),
-    bottom: piecesBlock(pieces) + iconsBlock('适用角色', chars, 'wide'),
+    // 部件 + 适用角色放进 bottom：模板和竖版分页都按这一块整体排
+    isArtifact: true,
+    bottom: artifactBottom(pieces, chars),
+    pieces,
+    chars,
     mainHeight: 380
   }
 }

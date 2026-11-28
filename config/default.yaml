@@ -12,14 +12,14 @@ skipCategories: []
 # 这些分类整个不收录：不查询、不拉详情、不出图、不缓存，#图鉴分类 里也不显示（条目多、以纯文本为主、几乎没人查，
 # 或者时效性强、其他插件做得更好）。和 skipCategories 的区别是这里连目录都不收，已有的详情/图片缓存也会删掉；
 # 从列表里删掉某个分类后，发 #图鉴更新 重新拉目录才会恢复
-excludeCategories: [成就, 任务, 地图文本, 教程, 洞天, NPC&商店, 活动, 深境螺旋, 幻想真境剧诗, 幽境危战]
+excludeCategories: [成就, 任务, 地图文本, 教程, 洞天, NPC&商店, 活动, 深境螺旋, 幻想真境剧诗, 幽境危战, 秘境]
 
 # 为 true 时，#护摩之杖、护摩之杖 这种不带“图鉴”二字的消息也会触发（可接管 Atlas 的同类指令）
 # 只在精确名称、别名或料理名命中时才响应，其余交给别的插件
 bareMatch: true
 
 # 直接发名称（不带 # 或不带“图鉴”）只对这些分类生效；其余分类（如背包道具）要发 #名称图鉴 或 #图鉴名称
-bareCategories: [武器, 圣遗物, 食物, 敌人, 秘境]
+bareCategories: [武器, 圣遗物, 食物, 敌人]
 
 # 日常用词或和其他插件指令重名的条目，只认 #名称图鉴 / #图鉴名称
 strictTitles: [
@@ -72,11 +72,18 @@ games:
 weapon:
   # 喵喵插件的武器立绘目录（相对 Yunzai 根目录），找不到对应图片时用观测枢图标
   artDir: plugins/miao-plugin/resources/meta-gs/weapon
+  # 武器卡配色：random 每次出图随机挑一个；parchment 固定羊皮纸+暗金；azure 固定快乐蓝白
+  skin: random
   # 突破材料名称包含这些字时，标题后显示对应的秘境开放日；匹配不到就不显示
   domainDays:
     周一/四/日: [高塔孤王, 孤云寒林, 远海夷地, 谧林涓露, 悠古弦音, 贡祭炽心]
     周二/五/日: [凛风奔狼, 雾海云间, 鸣神御灵, 绿洲花园, 纯圣露滴, 谵妄圣主]
     周三/六/日: [狮牙斗士, 漆黑陨铁, 今昔剧画, 烈日威权, 无垢之海, 神合秘烟]
+
+# 通用卡片（食物、圣遗物、敌人等除武器/角色外的类别）
+card:
+  # 卡片配色：random 每次出图随机挑一个；parchment 固定羊皮纸+暗金；azure 固定快乐蓝白
+  skin: random
 
 artifact:
   # 喵喵插件的圣遗物部件立绘目录（相对 Yunzai 根目录，透明底），找不到对应图片时用观测枢图标
@@ -91,6 +98,16 @@ character:
   # 喵喵插件的角色资源目录（相对 Yunzai 根目录），用角色立绘（imgs/gacha.webp）和命之座图标（icons/cons-N.webp）；
   # 找不到（新角色喵喵还没更新，或者没装喵喵插件）时用观测枢自己的图
   artDir: plugins/miao-plugin/resources/meta-gs/character
+  # 角色卡配色：random 每次出图随机挑一个；parchment 固定羊皮纸+暗金；azure 固定快乐蓝白
+  skin: random
+
+monster:
+  # 原魔数值补充：观测枢只有「120.69w」「水抗较高」这类约数，这里从 nanoka.cc 补精确的
+  # HP / 攻击 / 防御 / 元素精通 和八项伤害抗性。拿不到就退回观测枢原话，不影响出图
+  nanoka:
+    enable: true
+    # 数据版本，留空则自动取 static.nanoka.cc/manifest.json 的 gi.latest（随游戏更新）
+    version: ''
 
 render:
   quality: 90         # JPEG 质量
@@ -112,3 +129,5 @@ render:
     - upload-bbs.mihoyo.com
     - act-upload.mihoyo.com
     - uploadstatic.mihoyo.com
+    # 原魔数值与官方图标来源（nanoka.cc）
+    - static.nanoka.cc
