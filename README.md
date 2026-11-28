@@ -118,6 +118,21 @@ renderScale: 150
 
 接口请求失败时会先用旧缓存顶上。插件升级后如果详情的解析结构变了，旧的详情缓存会自动重新拉取。
 
+### 预抓全量（可选）
+
+想彻底摆脱现场拉取，可以一次性把某个分类抓全，之后完全走本地缓存：
+
+```bash
+cd plugins/Tomato-Plugin
+node scripts/prefetch.js                 # 抓「敌人」（425 条，约 1 分钟）
+node scripts/prefetch.js 食物             # 抓指定分类
+node scripts/prefetch.js 敌人 --force     # 忽略 12 小时 TTL，全部重抓
+node scripts/prefetch.js all             # 全部 4715 条（很久，谨慎）
+```
+
+串行加 120ms 限速，失败不中断、最后汇总清单可以重跑；中途 Ctrl+C 也没关系，已抓的都在磁盘上。
+
+
 `#xx图鉴` 没有命中任何条目时不回复，交给其他插件处理；`#图鉴xx` 没命中时才会给出相近条目的提示。
 
 ## 数据源说明
@@ -128,6 +143,40 @@ renderScale: 150
 - 旧接口：`blackboard` 的 `content/info`，正文是整段带 `obc-tmpl` 组件的 HTML。
 
 插件默认所有条目先走新接口；新接口报“内容不存在”或没有模块数据时，自动退回旧接口。旧接口的解析全部保留，作为兜底。
+
+### 原魔数值补充（nanoka.cc）
+
+观测枢的敌人数据是**编辑转述的约数**：「世界8(93级)：120.69w」「水抗较高，雷抗负抗」，
+没有精确 HP / 攻击 / 防御 / 元素精通，抗性也不是数值。所以敌人卡额外从 [nanoka.cc](https://gi.nanoka.cc) 取一份精确数据。
+
+取数链路（纯静态 JSON，不用跑浏览器）：
+
+```
+static.nanoka.cc/gi/<版本>/monster.json          593 条，名称表（zh/en/ja/ko）
+static.nanoka.cc/gi/<版本>/zh/monster/<id>.json  详情：base / sub_hurt / prop
+_app/immutable/nodes/<hash>.js                   成长曲线表（等级 1~200，内嵌在站点 JS 里）
+```
+
+**实际值 = base × 等级 100 的曲线倍率**。例如浪涛锚定者 `393.936 × 4082.7458 = 1608341`（HP）、
+`100.48 × 196.03574 = 19698`（ATK）、`500 × 2 = 1000`（DEF）。
+注意 `prop` 里指明了各属性用哪条曲线，血量有的怪走 `GROW_CURVE_HP_2` 而不是 `GROW_CURVE_HP`。
+
+**混合优先级**（缺一个不影响出图）：
+
+| 内容 | 首选 | 兜底 |
+| --- | --- | --- |
+| 数值 | nanoka（精确） | 观测枢（约数 / 文字描述） |
+| 立绘图 | nanoka 官方图标（256×256 纯色底） | 观测枢立绘（实机 GIF 首帧） |
+
+两边 ID 体系完全不同（观测枢 `510276` vs nanoka `25134601`），只能按中文名匹配；
+对不上的叫法做了模糊处理（「无相之草 扎因」→「无相之草」、「「多托雷」」→「多托雷」），
+实测 425 个敌人条目匹配率 82%。剩下的多是 nanoka 还没收录的新版本怪，自动退回观测枢渲染。
+
+版本号每 6 小时查一次 `static.nanoka.cc/manifest.json` 的 `gi.latest`，随游戏更新自动跟上。
+缓存放在 `data/Tomato-Plugin/nanoka/`（名称索引 24 小时、成长曲线 30 天）。
+
+该站 `robots.txt` 声明 `Content-Signal: search=yes, ai-train=no, use=reference`：
+**允许检索和引用，禁止用于 AI 训练**。这里只做数值引用，请勿把这些数据拿去训练模型。
 
 ## 已知情况
 
