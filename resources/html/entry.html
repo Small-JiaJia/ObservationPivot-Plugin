@@ -4,122 +4,160 @@
 <meta charset="utf-8">
 <style>
   :root {
-    --paper: #ECE5D8;
-    --paper-deep: #E2D8C6;
-    --ink: #3B4255;
-    --ink-soft: #7A7465;
+    /* 三层纸色：页面 < 内容卡 < 表头。层级靠明度差拉开，不再全靠 1px 描边 */
+    --paper: #EFE9DE;
+    --paper-card: #F8F5EF;
+    --paper-deep: #E3D9C7;
+    --paper-sunken: #DCD1BC;
+    --ink: #2F3648;
+    --ink-soft: #6A6455;
+    --ink-mute: #8C8474;
     --slate: #2F3648;
     --gold: #C9A66B;
     --line: #D5C8B0;
     --serif: "Noto Serif CJK SC", "Source Han Serif SC", "Source Han Serif CN", "Songti SC", serif;
     --sans: "Noto Sans CJK SC", "Source Han Sans SC", "Source Han Sans CN", "WenQuanYi Micro Hei", "Microsoft YaHei", sans-serif;
+    /* 间距节奏：8 的倍数，避免每处各写一个魔数 */
+    --gap-xs: 8px;
+    --gap-sm: 12px;
+    --gap-md: 18px;
+    --gap-lg: 28px;
+    --pad-x: 40px;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--paper); }
-  body { font-family: var(--sans); color: var(--ink); font-size: 15px; line-height: 1.75; }
-  #container { width: {{width}}px; background: var(--paper); padding-bottom: 20px; overflow: hidden; }
+  /* 正文 16px / 1.9：长文里行距是最省力的一档可读性提升，比加粗、加底色都管用 */
+  body { font-family: var(--sans); color: var(--ink); font-size: 16px; line-height: 1.9; }
+  #container { position: relative; width: {{width}}px; background: var(--paper); padding-bottom: 16px; overflow: hidden; }
+
+  /* 分页时每页各带一份页眉页脚，拼起来也能看出是哪一条、第几页 */
+  .page { position: relative; }
+  .page + .page { border-top: 1px solid rgba(140, 120, 90, .18); }
 
   /* 顶部：唯一的“重”元素，其余保持安静 */
-  .head { --accent: var(--gold); position: relative; background: var(--slate); color: #F2EADB; padding: 34px 40px 30px; display: flex; align-items: center; gap: 24px; border-bottom: 4px solid var(--accent); }
-  .frame { position: absolute; inset: 12px; border: 1px solid rgba(201, 166, 107, .6); pointer-events: none; }
-  .frame i { position: absolute; width: 9px; height: 9px; background: var(--gold); transform: rotate(45deg); }
-  .frame i:nth-child(1) { left: -5px; top: -5px; }
-  .frame i:nth-child(2) { right: -5px; top: -5px; }
-  .frame i:nth-child(3) { left: -5px; bottom: -5px; }
-  .frame i:nth-child(4) { right: -5px; bottom: -5px; }
+  .head { --accent: var(--gold); position: relative; background: var(--slate); color: #F2EADB; padding: 34px var(--pad-x) 30px; display: flex; align-items: center; gap: 24px; border-bottom: 4px solid var(--accent); }
+  /* 只保留一圈细金框，四角菱形去掉 —— 装饰越少，标题越有分量 */
+  .frame { position: absolute; inset: 12px; border: 1px solid rgba(201, 166, 107, .42); pointer-events: none; }
   .icon { width: 104px; height: 104px; flex: none; object-fit: cover; border-radius: 6px; border: 1px solid var(--accent); background: #3C4459; }
   .stars { color: #FFCC32; font-size: 17px; letter-spacing: 3px; line-height: 1; margin-bottom: 8px; }
-  .title { font-family: var(--serif); font-weight: 700; font-size: 42px; line-height: 1.2; letter-spacing: 3px; margin: 0; }
+  .title { font-family: var(--serif); font-weight: 700; font-size: 40px; line-height: 1.2; letter-spacing: 2px; margin: 0; }
   .sub { margin-top: 10px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .crumb { font-size: 14px; color: var(--gold); letter-spacing: 1px; margin-right: 6px; }
+  .crumb { font-size: 13px; color: var(--gold); letter-spacing: 1px; margin-right: 6px; }
   .chip { font-size: 13px; line-height: 22px; padding: 0 10px; border: 1px solid rgba(201, 166, 107, .45); border-radius: 11px; color: #E9DFCB; }
   .chip.el { border-color: var(--accent); color: var(--accent); }
 
-  .summary { margin: 22px 36px 0; padding: 12px 16px; background: var(--paper-deep); border-left: 3px solid var(--gold); font-size: 14.5px; }
+  /* 续页页眉：只留“名称 · 第 n 页”，不再重复大标题，把高度让给正文 */
+  .page-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 20px var(--pad-x) 0; font-size: 13px; color: var(--ink-soft); }
+  .page-head b { font-family: var(--serif); font-size: 15px; color: var(--ink); letter-spacing: 1px; }
 
-  .sec { margin: 26px 36px 0; }
-  .sec h2 { font-family: var(--serif); font-size: 22px; font-weight: 700; margin: 0 0 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; }
-  .sec h2::before { content: ""; width: 8px; height: 8px; background: var(--gold); transform: rotate(45deg); flex: none; }
+  .summary { margin: var(--gap-md) var(--pad-x) 0; padding: 13px 17px; background: var(--paper-card); border-left: 3px solid var(--gold); border-radius: 0 8px 8px 0; font-size: 15px; line-height: 1.85; box-shadow: 0 1px 2px rgba(90, 74, 50, .05); }
+  .summary p { margin: 0 0 .5em; }
+  .summary p:last-child { margin-bottom: 0; }
+
+  .sec { margin: var(--gap-lg) var(--pad-x) 0; }
+  .sec h2 { font-family: var(--serif); font-size: 21px; font-weight: 700; margin: 0 0 16px; padding-bottom: 9px; border-bottom: 1px solid rgba(140, 120, 90, .22); display: flex; align-items: center; gap: 11px; letter-spacing: 1px; }
+  /* 3px 竖条比菱形安静，也不会和标题字抢重量 */
+  .sec h2::before { content: ""; width: 3px; height: 17px; border-radius: 2px; background: var(--gold); flex: none; }
 
   /* 观测枢正文：统一重新上色，不依赖它自己的样式表 */
   .body { overflow-wrap: anywhere; }
-  .body img { max-width: 100%; height: auto; vertical-align: middle; }
-  .body p { margin: 6px 0; }
+  .body img { max-width: 100%; height: auto; vertical-align: middle; border-radius: 4px; }
+  .body p { margin: 0 0 .6em; }
+  .body p:last-child { margin-bottom: 0; }
   .body a { color: inherit; text-decoration: none; }
-  .body ul, .body ol { padding-left: 22px; margin: 6px 0; }
-  .body h1, .body h2, .body h3, .body h4 { font-family: var(--serif); color: var(--ink); margin: 16px 0 8px; line-height: 1.4; }
+  .body strong, .body b { color: var(--ink); font-weight: 700; }
+  .body em, .body i { font-style: normal; color: var(--ink-soft); }
+  .body hr { border: none; border-top: 1px solid rgba(140, 120, 90, .2); margin: var(--gap-md) 0; }
+  .body ul, .body ol { padding-left: 22px; margin: var(--gap-xs) 0 var(--gap-sm); }
+  .body li { margin-bottom: 4px; }
+  .body h1, .body h2, .body h3, .body h4 { font-family: var(--serif); color: var(--ink); margin: var(--gap-md) 0 var(--gap-xs); line-height: 1.45; }
   .body h1, .body h2 { font-size: 19px; }
   .body h3, .body h4 { font-size: 17px; }
-  .body table { width: 100% !important; border-collapse: collapse; margin: 10px 0; font-size: 14px; background: #F3EDE2; table-layout: auto; }
-  .body th, .body td { border: 1px solid var(--line); padding: 6px 9px; vertical-align: middle; }
-  .body th, .body thead td { background: var(--paper-deep); font-weight: 700; }
-  .body tr:nth-child(even) td { background: rgba(226, 216, 198, .35); }
+  .body h3:first-child, .body h4:first-child { margin-top: 0; }
+  /* 观测枢正文里常用 <br> 手动排版诗句/对句，字距稍微放开一点更好读 */
+  .body br + br { content: ""; }
+
+  /* 表格：固定布局 + 统一内边距。观测枢的宽表常带长数字串，table-layout:auto 会把某列撑到几千像素，
+     把整段文字压成一条细线；固定布局 + anywhere 换行后列宽才可控 */
+  .body table { width: 100% !important; max-width: 100% !important; border-collapse: separate; border-spacing: 0; margin: var(--gap-sm) 0 var(--gap-md); font-size: 14.5px; line-height: 1.7; background: var(--paper-card); table-layout: fixed; border: 1px solid rgba(140, 120, 90, .22); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 2px rgba(90, 74, 50, .05); }
+  .body th, .body td { border: none; border-bottom: 1px solid rgba(140, 120, 90, .16); padding: 10px 13px; vertical-align: top; text-align: left; overflow-wrap: anywhere; word-break: break-word; }
+  .body tr:last-child th, .body tr:last-child td { border-bottom: none; }
+  .body td + td, .body th + th { border-left: 1px solid rgba(140, 120, 90, .14); }
+  /* 行标签（结构表首列）：浅一档就够，别喧宾夺主 */
+  .body th { background: rgba(227, 217, 199, .55); font-weight: 700; color: var(--ink); white-space: normal; letter-spacing: .3px; }
+  /* 真正的表头才用实色深纸 */
+  .body thead th { background: var(--paper-sunken); }
+  .body thead th { text-align: center; }
+  /* 结构表（首列行标签）：首列收窄到 34%，右侧数据区占大头 */
+  .body table:not(.with-icon) th:first-child { width: 34%; }
+  /* 斑马纹在几十行的长表里反而制造噪点，改用极浅的隔行底色做跟踪 */
+  .body tbody tr:nth-child(even) td { background: rgba(227, 217, 199, .28); }
+  .body td p { margin: 0 0 .35em; }
+  .body td p:last-child { margin-bottom: 0; }
+  /* 带图标的表格（推荐角色这类）：首列只放头像和名字，给它一个窄宽度，别把描述列挤成一条 */
+  .body table.with-icon { table-layout: fixed; }
+  .body table.with-icon th:first-child,
+  .body table.with-icon td:first-child { width: 168px; }
+  .body table.with-icon td:first-child { vertical-align: middle; }
+  .body table.with-icon td:first-child img { width: 56px; height: 56px; object-fit: cover; border-radius: 50%; float: left; margin-right: 10px; }
+  .body table.with-icon td:first-child p { margin: 0; }
+  /* 表格里的小图标别被拉到铺满整格 */
+  .body td img { max-width: 60px; }
 
   /* 新版词条里的材料 chips（.materials/.mat） */
-  .body .materials { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
-  .body .mat { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 6px; background: var(--paper-deep); border: 1px solid var(--line); border-radius: 16px; }
+  .body .materials { display: flex; flex-wrap: wrap; gap: 8px; margin: var(--gap-sm) 0; }
+  .body .mat { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px 3px 6px; background: var(--paper-card); border: 1px solid rgba(140, 120, 90, .2); border-radius: 16px; font-size: 14px; box-shadow: 0 1px 1px rgba(90, 74, 50, .04); }
   .body .mat img { width: 26px; height: 26px; object-fit: contain; }
   .body .mat-num { color: var(--ink-soft); }
 
-  .foot { margin: 30px 36px 0; padding-top: 10px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-soft); }
+  /* 长列表（推荐角色/配装推荐这类几十行的表）：转成卡片流，每条一段，比塞进巨型表格好读得多 */
+  .chips-row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .chips-row .item { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; background: var(--paper-card); border: 1px solid rgba(140, 120, 90, .2); border-radius: 24px; box-shadow: 0 1px 1px rgba(90, 74, 50, .04); }
+  .chips-row .item img { width: 32px; height: 32px; object-fit: cover; border-radius: 50%; flex: none; }
+  .chips-row .item span { font-size: 14px; line-height: 1.5; }
+
+  /* 立绘展示这类图墙：排双列。整宽竖图一张就 1200px 高，一页三张就是三千像素的长条 */
+  .sec.gallery .body { column-count: 2; column-gap: 14px; }
+  .sec.gallery .body > * { break-inside: avoid; }
+  .sec.gallery .body img { width: 100%; margin-bottom: 6px; }
+  .sec.gallery .body h3 { font-size: 15px; margin: 0 0 6px; color: var(--ink-soft); }
+
+  .foot { margin: var(--gap-lg) var(--pad-x) 0; padding-top: 10px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 16px; font-size: 12px; color: var(--ink-mute); }
 </style>
 </head>
 <body style="{{bodyStyle}}">
-<div id="container">
-  <header class="head"{{if accent}} style="--accent: {{accent}}"{{/if}}>
-    <div class="frame"><i></i><i></i><i></i><i></i></div>
-    {{if icon}}<img class="icon" src="{{icon}}" referrerpolicy="no-referrer">{{/if}}
-    <div>
-      {{if starText}}<div class="stars">{{starText}}</div>{{/if}}
-      <h1 class="title">{{title}}</h1>
-      <div class="sub">
-        {{if crumb}}<span class="crumb">{{crumb}}</span>{{/if}}
-        {{each chips c}}<span class="chip{{if c.accent}} el{{/if}}">{{c.text}}</span>{{/each}}
-      </div>
-    </div>
-  </header>
+<div id="container"><%=# pageHtml %></div>
 
-  {{if summary}}<div class="summary">{{summary}}</div>{{/if}}
-
-  <main id="sections"></main>
-
-  <footer class="foot">
-    <span>数据来源：米游社观测枢，内容版权归米哈游所有</span>
-    <span>{{time}}</span>
-  </footer>
-</div>
-
-{{each sections sec i}}
-<template class="raw" data-name="{{sec.name}}">{{@ sec.html}}</template>
+<!-- 每段原始 HTML 先埋在这里，脚本清洗后按页塞进 .sections。
+     用 script[type=text/plain] 而不是 <template>：观测枢正文里本身有 </template> 之类的标签，
+     放进 <template> 会把外层提前闭合，导致后面整段内容丢失 -->
+{{each sections sec}}
+<script type="text/plain" class="raw" data-page="{{sec.page}}" data-name="{{sec.name}}" data-kind="{{sec.kind}}">{{@ sec.html}}</script>
 {{/each}}
 
 <script>
 (function () {
   var cfg = {{@ pageCfg}};
-  var out = document.getElementById('sections');
   var bad = 'script,iframe,object,embed,link,meta,base,style,audio,video,source,form,noscript';
+  var LIST_CARDS = 30;   // 表格行数超过这个数，且每行都带小头像，就转成卡片流
 
-  document.querySelectorAll('template.raw').forEach(function (tpl) {
-    var frag = tpl.content.cloneNode(true);
+  /** 清掉不该出现的标签、内联事件、外链图 */
+  function clean (frag) {
     frag.querySelectorAll(bad).forEach(function (n) { n.remove(); });
     (cfg.remove || []).forEach(function (sel) {
       try { frag.querySelectorAll(sel).forEach(function (n) { n.remove(); }); } catch (e) {}
     });
-
     frag.querySelectorAll('*').forEach(function (el) {
       Array.prototype.slice.call(el.attributes).forEach(function (a) {
         if (/^on/i.test(a.name)) el.removeAttribute(a.name);
       });
     });
-
-    // 新版正文里图片可能藏在 <span class="custom-image-view" data-image-url> 里，没有内层 <img> 时补一个
     frag.querySelectorAll('span.custom-image-view[data-image-url]').forEach(function (s) {
       if (s.querySelector('img')) return;
       var im = document.createElement('img');
       im.setAttribute('src', s.getAttribute('data-image-url') || '');
       s.appendChild(im);
     });
-
     frag.querySelectorAll('img').forEach(function (img) {
       var lazy = img.getAttribute('data-src') || img.getAttribute('data-original') || img.getAttribute('data-image-url');
       if (lazy && !img.getAttribute('src')) img.setAttribute('src', lazy);
@@ -139,14 +177,76 @@
       img.addEventListener('error', function () { img.remove(); });
       img.setAttribute('src', src);
     });
+  }
+
+  /** 推荐角色这种「头像 + 名字」的表格，转成胶囊列表 */
+  function toChips (table) {
+    var cells = [];
+    [].slice.call(table.querySelectorAll('tbody tr')).forEach(function (tr) {
+      var tds = [].slice.call(tr.children);
+      if (tds.length < 2) return;
+      var img = tds[0].querySelector('img');
+      var name = (tds[0].textContent || '').replace(/\s+/g, ' ').trim();
+      var desc = (tds[1].textContent || '').replace(/\s+/g, ' ').trim();
+      if (name) cells.push({ name: name, img: img ? (img.getAttribute('src') || '') : '', desc: desc, hasImg: !!img });
+    });
+    // 只有「绝大多数行都带头像」才当角色推荐处理，纯文字表不动
+    var withImg = cells.filter(function (c) { return c.hasImg; }).length;
+    if (cells.length < LIST_CARDS || withImg < cells.length / 2) return null;
+    var box = document.createElement('div');
+    box.className = 'chips-row';
+    cells.forEach(function (c) {
+      var d = document.createElement('div');
+      d.className = 'item';
+      if (c.desc) d.title = c.desc;
+      if (c.img) {
+        var im = document.createElement('img');
+        im.setAttribute('src', c.img);
+        im.setAttribute('referrerpolicy', 'no-referrer');
+        d.appendChild(im);
+      }
+      var sp = document.createElement('span');
+      sp.textContent = c.name;
+      d.appendChild(sp);
+      box.appendChild(d);
+    });
+    return box;
+  }
+
+  document.querySelectorAll('script.raw').forEach(function (tpl) {
+    var pageNo = tpl.getAttribute('data-page');
+    // 正文是纯文本，直接当 HTML 解析；注意别在脚本里写闭合标签的全称，会提前结束 script
+    var holder = document.createElement('div');
+    holder.innerHTML = tpl.textContent;
+    var frag = document.createDocumentFragment();
+    while (holder.firstChild) frag.appendChild(holder.firstChild);
+    clean(frag);
+
+    // 首列带头像的表格（推荐角色等）标一下，CSS 里给首列一个窄宽度
+    [].slice.call(frag.querySelectorAll('table')).forEach(function (t) {
+      var rows = t.querySelectorAll('tbody tr');
+      if (!rows.length) return;
+      var withImg = 0;
+      [].slice.call(rows).forEach(function (tr) { if (tr.children[0] && tr.children[0].querySelector('img')) withImg++; });
+      if (withImg >= rows.length / 2) t.classList.add('with-icon');
+    });
+
+    // 长表格先转卡片流，再判断正文是否为空
+    [].slice.call(frag.querySelectorAll('table')).forEach(function (t) {
+      var chipsBox = toChips(t);
+      if (chipsBox && t.parentNode) t.parentNode.replaceChild(chipsBox, t);
+    });
 
     var body = document.createElement('div');
     body.className = 'body';
     body.appendChild(frag);
     if (!body.textContent.trim() && !body.querySelector('img')) return;
 
+    var out = document.querySelector('.page[data-page="' + pageNo + '"] .sections');
+    if (!out) return;
     var sec = document.createElement('section');
     sec.className = 'sec';
+    if (tpl.getAttribute('data-kind') === 'gallery') sec.className += ' gallery';
     var name = tpl.getAttribute('data-name');
     if (name) {
       var h = document.createElement('h2');
@@ -155,6 +255,28 @@
     }
     sec.appendChild(body);
     out.appendChild(sec);
+  });
+
+  // 超长表格（成长数值这种）按高度拆块，每块重抄一遍表头，避免一页被一张表撑到天上去
+  document.querySelectorAll('.body > table').forEach(function (t) {
+    if (t.getBoundingClientRect().height < 1400) return;
+    var rows = [].slice.call(t.querySelectorAll('tbody tr'));
+    if (rows.length < 12) return;
+    var thead = t.querySelector('thead');
+    var chunkSize = Math.ceil(rows.length / Math.ceil(t.getBoundingClientRect().height / 1400));
+    var parent = t.parentNode;
+    var anchor = t;
+    for (var i = 0; i < rows.length; i += chunkSize) {
+      var nt = document.createElement('table');
+      if (thead) nt.appendChild(thead.cloneNode(true));
+      var tb = document.createElement('tbody');
+      var group = rows.slice(i, i + chunkSize);
+      group.forEach(function (tr) { tb.appendChild(tr); });
+      nt.appendChild(tb);
+      parent.insertBefore(nt, anchor.nextSibling);
+      anchor = nt;
+    }
+    t.remove();
   });
 })();
 </script>
