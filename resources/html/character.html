@@ -187,9 +187,7 @@
     background: var(--slot); border: 1px solid var(--line-deep); }
   .cons-legend span { min-width: 0; color: var(--ink-soft); }
 
-  /* ══════════ 素材 + 料理 ══════════ */
-  .pair { display: grid; grid-template-columns: 1.05fr 1fr; gap: 12px; align-items: start; }
-
+  /* ══════════ 素材 + 料理（竖排在右栏，不再用双列 .pair）══════════ */
   .mat-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
   .mat-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
   .mat-c { width: 60px; height: 60px; border-radius: 50%; overflow: hidden; display: flex;

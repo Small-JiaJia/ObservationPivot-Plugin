@@ -11,9 +11,6 @@
  */
 
 import zlib from 'node:zlib'
-import fs from 'node:fs'
-import { createRequire } from 'node:module'
-import { pathToFileURL } from 'node:url'
 
 const cache = new Map()
 
@@ -125,6 +122,10 @@ export function edgeColor (buf) {
 
 /**
  * 取一个网络图片的底部边缘色，带缓存。图片下载失败返回 ''（模板用默认底）。
+ *
+ * 超时给 4 秒：这只是一块装饰性的底色，不该为了它让整张卡等太久。
+ * 失败结果**不缓存**，下次渲染再试 —— 网络抖一下就永久退回默认底不合适。
+ * 成功结果缓存（同一道料理的图不会变），顺手限制 200 条上限，避免无界增长。
  * @param {string} url
  */
 export async function dishBgColor (url) {
@@ -132,20 +133,14 @@ export async function dishBgColor (url) {
   if (cache.has(url)) return cache.get(url)
   let color = ''
   try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(15000) })
+    const r = await fetch(url, { signal: AbortSignal.timeout(4000) })
     if (r.ok) color = edgeColor(Buffer.from(await r.arrayBuffer()))
   } catch {
     color = ''
   }
-  cache.set(url, color)
-  return color
-}
-
-/** 本地文件版（测试/调试用） */
-export function dishBgColorLocal (file) {
-  try {
-    return edgeColor(fs.readFileSync(file))
-  } catch {
-    return ''
+  if (color) {
+    if (cache.size >= 200) cache.delete(cache.keys().next().value)
+    cache.set(url, color)
   }
+  return color
 }

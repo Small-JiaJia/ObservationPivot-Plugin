@@ -104,6 +104,21 @@ async function loadNameIndex () {
   return idx
 }
 
+/**
+ * 成长曲线表的取样页。
+ *
+ * 这张表（GROW_LV 内嵌）只出现在**怪物详情页**的 node chunk 里，首页和列表页都没有，
+ * 所以必须借某个怪物的详情页当地址。原来只写死一个 ID，那个怪物一旦下架
+ * （或站点改版换了路由），成长曲线就永久拿不到、原魔数值全线退回观测枢的约数。
+ * 这里列几个常见的、不太可能下架的怪依次试，全挂了才报错。
+ */
+const GROW_PROBE_PAGES = [
+  'https://gi.nanoka.cc/monster/25134601', // 丘丘人（原用，久经考验）
+  'https://gi.nanoka.cc/monster/25010101', // 史莱姆
+  'https://gi.nanoka.cc/monster/25050101', // 深渊法师
+  'https://gi.nanoka.cc/monster' // 列表页兜底（万一改版后 chunk 合并了）
+]
+
 /** 等级 100 的曲线倍率（GROW_LV 内嵌表） */
 async function loadGrow (ver) {
   if (growTable) return growTable
@@ -111,27 +126,34 @@ async function loadGrow (ver) {
   const cached = readJsonCache(file, 30 * 24 * 3600)
   if (cached) { growTable = cached; return growTable }
   // 曲线表在怪物详情页的 node chunk 里（文件名带 hash，所以先读 HTML 拿 chunk 列表）
-  const html = await (await fetch(`https://gi.nanoka.cc/monster/25134601`, {
-    headers: { 'User-Agent': 'Mozilla/5.0' },
-    signal: AbortSignal.timeout(30000)
-  })).text()
-  const chunks = [...new Set([...html.matchAll(/\/_app\/immutable\/nodes\/[^"']+\.js/g)].map(m => m[0]))]
-  for (const c of chunks) {
+  for (const page of GROW_PROBE_PAGES) {
+    let html
     try {
-      const js = await (await fetch('https://gi.nanoka.cc' + c, { signal: AbortSignal.timeout(30000) })).text()
-      // 曲线表是 JSON.parse(`[{"curveInfos":...}]`)，反引号里是纯 JSON
-      const at = js.indexOf('JSON.parse(`[{"curveInfos"')
-      if (at < 0) continue
-      const start = at + 'JSON.parse(`'.length
-      let end = start
-      while (end < js.length && !(js[end] === '`' && js[end - 1] !== '\\')) end++
-      const arr = JSON.parse(js.slice(start, end))
-      if (Array.isArray(arr) && arr.length) {
-        growTable = arr
-        writeJsonCache(file, arr)
-        return growTable
-      }
-    } catch {}
+      html = await (await fetch(page, {
+        headers: { 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(20000)
+      })).text()
+    } catch {
+      continue
+    }
+    const chunks = [...new Set([...html.matchAll(/\/_app\/immutable\/nodes\/[^"']+\.js/g)].map(m => m[0]))]
+    for (const c of chunks) {
+      try {
+        const js = await (await fetch('https://gi.nanoka.cc' + c, { signal: AbortSignal.timeout(20000) })).text()
+        // 曲线表是 JSON.parse(`[{"curveInfos":...}]`)，反引号里是纯 JSON
+        const at = js.indexOf('JSON.parse(`[{"curveInfos"')
+        if (at < 0) continue
+        const start = at + 'JSON.parse(`'.length
+        let end = start
+        while (end < js.length && !(js[end] === '`' && js[end - 1] !== '\\')) end++
+        const arr = JSON.parse(js.slice(start, end))
+        if (Array.isArray(arr) && arr.length) {
+          growTable = arr
+          writeJsonCache(file, arr)
+          return growTable
+        }
+      } catch {}
+    }
   }
   throw new Error('没拿到成长曲线表')
 }

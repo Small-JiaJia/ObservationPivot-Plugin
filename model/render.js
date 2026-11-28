@@ -579,7 +579,11 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
   // nanoka 只用于「敌人」图鉴，别的分类一律不碰（它的数值只对怪物有意义）。
   // 先取一次第三方精确数值（HP/攻击/防御/精通/八项抗性），拿不到就退回观测枢的约数
   const isMonster = !weapon && !character && entry.path[entry.path.length - 1] === '敌人'
-  const nano = isMonster ? await monsterStats(entry.title).catch(() => null) : null
+  // 这里两个网络请求（nanoka 数值 / 料理图底色采样）互不依赖，提前一起发出去再 await，
+  // 别串行等——串行时最坏情况要等两次超时
+  const nanoP = isMonster ? monsterStats(entry.title).catch(() => null) : Promise.resolve(null)
+  const dishBgP = character?.dish?.img ? dishBgColor(character.dish.img) : Promise.resolve('')
+  const nano = await nanoP
   const card = (weapon || character) ? null : buildCard(entry, content, { dish, iconOf, pieceArt, matIcon, nano })
 
   let view
@@ -619,7 +623,8 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
     // 喵喵的角色 data.json：补 CV、突破属性、简介这些观测枢给得不干净或没有的字段
     const miao = miaoData(character.name, cc.artDir)
     // 料理图四角透明，采样它的边缘色当容器底色，圆角处才不会漏出卡片色
-    const dishBg = character.dish?.img ? await dishBgColor(character.dish.img) : ''
+    // 请求在函数开头就发出了（dishBgP），这里只是等结果，不额外占时间
+    const dishBg = await dishBgP
     view = {
       ...character,
       element: character.element || (entry.tags || []).find(t => t.k === '元素')?.v || '',
