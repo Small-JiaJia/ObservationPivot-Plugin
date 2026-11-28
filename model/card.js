@@ -579,19 +579,22 @@ const SET_NAMES = { 1: '一件套', 2: '两件套', 4: '四件套' }
 
 
 
-/** 圣遗物底部：部件横排 + 适用角色，做成一张通栏卡 */
-function artifactBottom (pieces, chars) {
-  if (!pieces.length && !chars.length) return ''
+/**
+ * 圣遗物底部：部件横排，做成一张通栏卡。
+ *
+ * **不再展示「适用角色」**——观测枢那份推荐是编辑维护的，角色加强/新配队之后往往滞后，
+ * 摆在卡片上容易误导（用户明确要求去掉）。
+ */
+function artifactBottom (pieces) {
+  if (!pieces.length) return ''
   const cells = pieces.map(p => `<div class="piece"><div class="piece-art">${p.img ? `<img src="${esc(p.img)}" referrerpolicy="no-referrer">` : ''}</div><div class="piece-name">${esc(p.name)}</div><div class="piece-slot">${esc(p.slot)}</div></div>`).join('')
-  const charCells = chars.map(c => `<div class="icon-cell"><div class="tile round"><img src="${esc(c.img)}" referrerpolicy="no-referrer"></div><span class="icon-name">${esc(c.name)}</span></div>`).join('')
-  return `<div class="card block pieces-area">${pieces.length ? `<div class="pieces">${cells}</div>` : ''}${chars.length ? `<div class="chars"><span class="chars-label">适用角色</span><div class="icons">${charCells}</div></div>` : ''}</div>`
+  return `<div class="card block pieces-area"><div class="pieces">${cells}</div></div>`
 }
 
 function artifact (entry, content, { pieceArt, matIcon } = {}) {
   const ws = Array.isArray(content?.widgets) ? content.widgets : []
   const info = {}
   let pieces = []
-  let chars = []
   const base = ws.find(w => w.id === 'rich_base_info')
   if (base) {
     for (const x of base.data?.list || []) {
@@ -605,15 +608,10 @@ function artifact (entry, content, { pieceArt, matIcon } = {}) {
       img: w.data?.icon_url,
       desc: strip(flat(w.data?.desc))
     }))
-    const table = (ws.find(w => w.id === 'multi_table')?.data?.tables || []).find(t => strip(t.tab_name).includes('角色'))
-    chars = entryCards((table?.row || []).map(r => [].concat(r)[0] ?? '').join(''))
   } else {
     const parts = parseParts(content)
     for (const x of parts.find(p => p.tmplKey === 'common' && p.partKey === 'recommend')?.data?.list?.[0]?.recommend || []) info[strip(x.key)] = clean(x.introduction)
     pieces = parts.filter(p => p.tmplKey === 'relic').map(p => p.data || {}).map(d => ({ slot: strip(d.content?.[0]?.name), name: strip(d.title || d.content?.[0]?.value), img: d.image, desc: strip(d.desc) }))
-    const ill = parts.find(p => p.tmplKey === 'illustration' && strip(p.data?.title).includes('推荐'))
-    const group = (ill?.data?.data || []).find(g => strip(g.name_).includes('角色'))
-    chars = (group?.data || []).filter(x => x?.name && isUrl(x.image)).map(x => ({ name: strip(x.name), img: x.image }))
   }
   // 部件立绘优先用喵喵插件的本地透明图，没有再用观测枢的图标兜底
   // 按部位名 → 部件名 → 顺序依次匹配；顺序只在正好 5 件（花羽沙杯冠齐全）时才可信
@@ -633,11 +631,10 @@ function artifact (entry, content, { pieceArt, matIcon } = {}) {
     chips: [],
     left: '',
     right: rowsBlock('套装效果', sets, 'grow'),
-    // 部件 + 适用角色放进 bottom：模板和竖版分页都按这一块整体排
+    // 部件放进 bottom：模板和竖版分页都按这一块整体排
     isArtifact: true,
-    bottom: artifactBottom(pieces, chars),
+    bottom: artifactBottom(pieces),
     pieces,
-    chars,
     mainHeight: 380
   }
 }
