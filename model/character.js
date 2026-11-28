@@ -131,7 +131,14 @@ function extractNewCharacter (content) {
     name: strip(m.nickname), img: m.img || '', num: formatNum(m.amount)
   })))
   const topAttr = ascList[ascList.length - 1]?.attr || []
-  const stats = topAttr.map(a => ({ key: strip(a.key), value: strip(flat(a.value)) })).filter(s => s.key && s.value)
+  const stats = topAttr.map(a => {
+    const key = strip(a.key)
+    const value = strip(flat(a.value))
+    // 「322（299无武器）」「34.6%+34.6%防御力」这类：主数值加大、括号补充说明缩小，
+    // 避免整条数据带被一个长值挤得换行
+    const html = value.replace(/^(.*?)(（.+）)$/, '$1<span class="sub">$2</span>')
+    return { key, value, html }
+  }).filter(s => s.key && s.value)
 
   const talentList = ws.find(w => w.id === 'role_talent')?.data?.list || []
   const talents = talentList.map(t => ({

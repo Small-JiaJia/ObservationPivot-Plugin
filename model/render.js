@@ -5,6 +5,11 @@ import { getConfig, pluginRoot, pluginName } from './config.js'
 import { sanitizeHtml } from './sanitize.js'
 import { extractWeapon, materialDays } from './weapon.js'
 import { extractCharacter } from './character.js'
+import { layoutCard } from './card-layout.js'
+import { monsterStats } from './nanoka.js'
+import { keyMaterials } from './charMaterials.js'
+import { charAttrs } from './charAttrs.js'
+import { dishBgColor } from './dishEdge.js'
 import { buildCard } from './card.js'
 
 const TPL = path.join(pluginRoot, 'resources', 'html', 'entry.html')
@@ -14,7 +19,7 @@ const ChTPL = path.join(pluginRoot, 'resources', 'html', 'character.html')
 const HTPL = path.join(pluginRoot, 'resources', 'html', 'help.html')
 
 let renderer = null
-async function getRenderer () {
+export async function getRenderer () {
   // Yunzai 自带的渲染器（TRSS / Miao 都有这个兼容入口），不另起浏览器
   if (!renderer) renderer = (await import('../../../lib/puppeteer/puppeteer.js')).default
   return renderer
@@ -31,7 +36,9 @@ function enqueue (fn) {
 const inflight = new Map()
 
 /** 固定出图尺寸（像素），模板按这个尺寸排版，不开放配置 */
-const SIZE = { weapon: [1280, 800], card: [1280, 800], entry: 760, character: 800 }
+export const SIZE = { weapon: [1280, 800], card: [1280, 800], entry: 760, character: 800 }
+/** 单个分类可以有自己的横版画布；没配就沿用 SIZE.card */
+export const SIZE_BY_KIND = { 圣遗物: [1280, 960], 食物: [1280, 960], 敌人: [1280, 960] }
 
 const STAR_WORDS = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5 }
 const ELEMENTS = { 火: '#EF7938', 水: '#4CC2F1', 风: '#72E2C2', 雷: '#D376F0', 草: '#A5C83B', 冰: '#9FD6E3', 岩: '#F0B232' }
@@ -73,6 +80,210 @@ export function pickSections (content, r = {}) {
     .map(s => ({ name: /^页签\d*$/.test(s.name) ? '' : s.name, html: sanitizeHtml(s.text) }))
 }
 
+/** 分段里的纯文字量，用来估这一页会有多长（标签、空白都不算） */
+const textLen = html => String(html ?? '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim().length
+
+/** 自闭合标签：扫 HTML 分层时不能算进层级，否则后面全错位 */
+const VOID_TAGS = new Set(['img', 'br', 'hr', 'input', 'meta', 'link', 'source', 'area', 'base', 'col', 'embed', 'param', 'track', 'wbr'])
+
+/**
+ * 按顶层元素把一段 HTML 切成块：只在最外层标签闭合处下刀，
+ * 表格、列表、图片 paragraph 都是一个整体，不会从中间切断
+ */
+export function htmlBlocks (html) {
+  const s = String(html ?? '')
+  const blocks = []
+  const re = /<(\/?)([a-zA-Z][\w-]*)[^>]*>/g
+  let depth = 0
+  let start = 0
+  let m
+  while ((m = re.exec(s))) {
+    const closing = !!m[1]
+    const tag = m[2].toLowerCase()
+    const selfClose = VOID_TAGS.has(tag) || /\/\s*>$/.test(m[0])
+    if (closing) {
+      if (depth > 0) depth--
+      if (depth === 0) {
+        blocks.push(s.slice(start, re.lastIndex))
+        start = re.lastIndex
+      }
+    } else if (!selfClose) {
+      depth++
+    } else if (depth === 0) {
+      blocks.push(s.slice(start, re.lastIndex))
+      start = re.lastIndex
+    }
+  }
+  if (start < s.length) blocks.push(s.slice(start))
+  return blocks.map(b => b.trim()).filter(Boolean)
+}
+
+/**
+ * 估算一段 HTML 渲染出来有多高（CSS px）。实测校准过的三档：
+ * 正文每字 1.2px；表格里的小图标 70px；正文配图大多只有 150~200px 高
+ */
+const estHeight = (html, imgH = 170) => {
+  const s = String(html)
+  const tables = (s.match(/<table\b[\s\S]*?<\/table>/gi) || []).join('')
+  const imgs = (s.match(/<img\b/gi) || []).length
+  const tableImgs = (tables.match(/<img\b/gi) || []).length
+  return Math.round(textLen(s) * 1.2 + tableImgs * 70 + (imgs - tableImgs) * imgH)
+}
+
+/** 每个 .sec 自己的开销：外边距 28 + 标题约 60 */
+const SEC_OVERHEAD = 88
+
+/** 几乎是纯图片的段落（立绘展示这类）：排双列，否则一张张整宽竖图能把一页顶到几千像素 */
+const isGallery = (name, html) => {
+  const imgs = (String(html).match(/<img\b/gi) || []).length
+  return imgs >= 3 && textLen(html) < 260 && !/表|数值|材料|升级|属性/.test(name || '')
+}
+/** 双列后单张图按 110px 估高 */
+const GALLERY_IMG_H = 110
+
+/** 把超高的表格按行切开，每段重抄表头；切不动（行太长）就原样返回 */
+function splitTable (table, imgH, limit) {
+  const open = (table.match(/^<table\b[^>]*>/i) || ['<table>'])[0]
+  const thead = (table.match(/<thead\b[\s\S]*?<\/thead>/i) || [''])[0]
+  const bodyMatch = table.match(/<tbody\b[^>]*>([\s\S]*?)<\/tbody>/i)
+  const inner = bodyMatch ? bodyMatch[1] : table.slice(open.length).replace(/<\/table>[\s\S]*$/i, '')
+  const rows = inner.split(/(?=<tr\b)/i).filter(r => r.trim())
+  if (rows.length < 2) return [table]
+  const out = []
+  let buf = []
+  let h = estHeight(thead, imgH)
+  for (const row of rows) {
+    const rh = estHeight(row, imgH)
+    if (buf.length && h + rh > limit) {
+      out.push(`${open}${thead}<tbody>${buf.join('')}</tbody></table>`)
+      buf = []
+      h = estHeight(thead, imgH)
+    }
+    buf.push(row)
+    h += rh
+  }
+  if (buf.length) out.push(`${open}${thead}<tbody>${buf.join('')}</tbody></table>`)
+  return out.length > 1 ? out : [table]
+}
+
+/**
+ * 一整块比一页还高时继续往下拆：表格按行切，容器拆开后再套回同样的标签。
+ * 拆不动就原样返回，由调用方让它独占一页
+ */
+function splitTallBlock (html, imgH, limit, depth = 0) {
+  if (depth > 3 || estHeight(html, imgH) <= limit) return [html]
+  if (/^<table\b[\s\S]*<\/table>\s*$/i.test(html)) return splitTable(html, imgH, limit)
+  const box = html.match(/^<([a-zA-Z][\w-]*)([^>]*)>([\s\S]*)<\/\1>\s*$/i)
+  if (!box) return [html]
+  const kids = htmlBlocks(box[3])
+  if (kids.length < 2) return [html]
+  const out = []
+  for (const kid of kids) out.push(...splitTallBlock(kid, imgH, limit, depth + 1))
+  return out.length > 1 ? out.map(k => `<${box[1]}${box[2]}>${k}</${box[1]}>`) : [html]
+}
+
+/** 一页正文的高度上限（CSS px）。太高在手机上缩完看不清，太低页数多、翻着烦 */
+const PAGE_LIMIT = 2400
+/** 首页还有大标题和摘要，正文可用高度要扣掉一截 */
+const FIRST_PAGE_HEAD = 210
+
+/**
+ * 把分段排成若干页。按「实际高度」估算而不是字数：
+ * 一段几千字的长文会在段落/表格边界处切成几页（续页标「（续）」），
+ * 一整张就超过一页的巨型表格则单独成页，宁可留白也不切断
+ */
+export function paginateSections (sections, limit = PAGE_LIMIT) {
+  const cost = (html, imgH) => estHeight(html, imgH)
+  /** 一段正文装进页面后的实际占高（含 section 外边距和标题） */
+  const chunkCost = (html, imgH) => cost(html, imgH) + SEC_OVERHEAD
+  const pages = []
+  let cur = []
+  let used = FIRST_PAGE_HEAD
+  const newPage = () => {
+    if (cur.length) pages.push(cur)
+    cur = []
+    used = 0
+  }
+  /** 往当前页塞一段；塞不下就翻页，装进去的块不会因为放不下被退回上一页 */
+  const put = (entry, h) => {
+    if (cur.length && used + h > limit) newPage()
+    cur.push(entry)
+    used += h
+  }
+  for (const sec of sections) {
+    const gallery = isGallery(sec.name, sec.html)
+    const imgH = gallery ? GALLERY_IMG_H : 170
+    const kind = gallery ? 'gallery' : ''
+    const blocks = htmlBlocks(sec.html)
+      .filter(b => textLen(b) || /<img\b/i.test(b))
+      .flatMap(b => splitTallBlock(b, imgH, limit))
+    let buf = []
+    let cont = false
+    // 续页不再重复小标题：一页里可能连着两个（续），重复的标题比不标更乱
+    const name = () => (cont ? '' : sec.name)
+    const emit = () => {
+      if (!buf.length) return
+      const html = buf.join('')
+      put({ name: name(), html, kind }, chunkCost(html, imgH))
+      buf = []
+      cont = true
+    }
+    for (const b of blocks) {
+      const bh = cost(b, imgH)
+      // 加进这一块会溢出，就先把已攒的收尾翻页；单块本身超高也只能独占
+      if (buf.length && used + chunkCost(buf.join(''), imgH) + bh > limit) emit()
+      buf.push(b)
+    }
+    emit()
+  }
+  newPage()
+  // 只剩一两行的小页别单独成页（前面一页放得下就并过去）
+  const total = arr => arr.reduce((sum, s) => sum + cost(s.html, s.kind === 'gallery' ? GALLERY_IMG_H : 170), 0)
+  for (let i = pages.length - 1; i > 0; i--) {
+    if (total(pages[i]) > 900) continue
+    if (total(pages[i - 1]) + total(pages[i]) > limit) continue
+    pages[i - 1] = pages[i - 1].concat(pages[i])
+    pages.splice(i, 1)
+  }
+  return pages.map((items, i) => ({ no: i + 1, first: i === 0, sections: items }))
+}
+
+const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+
+/**
+ * 通用长图的整页 HTML。在 JS 里直接拼，模板那边只留一个 <%=# pageHtml %> 占位：
+ * art-template 处理多层嵌套的 each/if 时经常解析出错，拼字符串反而最稳
+ */
+function buildPagesHtml (pages, { title, summary, icon, tags, time }) {
+  return pages.map(p => {
+    const head = p.first
+      ? `<header class="head" style="--accent: ${escHtml(tags.accent || '#C9A66B')}">
+      <div class="frame"><i></i><i></i><i></i><i></i></div>
+      ${icon ? `<img class="icon" src="${escHtml(icon)}" referrerpolicy="no-referrer">` : ''}
+      <div>
+        ${tags.starText ? `<div class="stars">${escHtml(tags.starText)}</div>` : ''}
+        <h1 class="title">${escHtml(title)}</h1>
+        <div class="sub">
+          ${tags.crumb ? `<span class="crumb">${escHtml(tags.crumb)}</span>` : ''}
+          ${(tags.chips || []).map(c => `<span class="chip${c.accent ? ' el' : ''}">${escHtml(c.text)}</span>`).join('')}
+        </div>
+      </div>
+    </header>
+    ${summary ? `<div class="summary">${summary}</div>` : ''}`
+      : `<div class="page-head"><b>${escHtml(title)}</b><span>${p.no} / ${pages.length}</span></div>`
+    return `<div class="page" data-page="${p.no}">
+    ${head}
+
+    <main class="sections"></main>
+
+    <footer class="foot">
+      <span>数据来源：米游社观测枢，内容版权归米哈游所有</span>
+      <span>${pages.length > 1 ? `${p.no} / ${pages.length} 页 · ` : ''}${escHtml(time)}</span>
+    </footer>
+  </div>`
+  }).join('\n')
+}
+
 /** 渲染器可能返回 Buffer、Buffer 数组、segment 或 base64，统一成 Buffer 数组 */
 function toBuffers (ret) {
   const out = []
@@ -106,6 +317,13 @@ export function weaponArt (weapon, dir) {
     if (fs.existsSync(file)) return { image: pathToFileURL(file).href, local: true, artType: type }
   }
   return { image: weapon.image || '', local: false, artType: type || '' }
+}
+
+/** 武器卡配色：配置成 parchment / azure 就固定，其余（默认随机）每次出图随机挑一个 */
+const WEAPON_SKINS = ['parchment', 'azure']
+export function pickSkin (v) {
+  const s = String(v || '').trim().toLowerCase()
+  return WEAPON_SKINS.includes(s) ? s : WEAPON_SKINS[Math.random() < 0.5 ? 0 : 1]
 }
 
 /** 圣遗物部件槽位 → 喵喵插件图片文件名（1~5 固定对应生之花/死之羽/时之沙/空之杯/理之冠） */
@@ -147,17 +365,114 @@ export function artifactPieceArt (setName, slot, dir, pieceName = '', order = -1
 }
 
 /**
- * 角色立绘：优先用观测枢自己的图（每个角色都有，覆盖最全），没有时才退回喵喵插件的本地图兜底。
- * 观测枢的图构图不固定（常是大幅场景插画），完整显示不裁剪；喵喵的本地图统一是竖长的半身/全身立绘，
- * 裁剪铺满展示框效果最好，所以标记 local 让模板按来源分别处理（观测枢完整显示，本地裁剪铺满）
+ * CV：中日英韩四国。观测枢那份最全（喵喵 data.json 只有中/日两种）。
+ * 原文是 <p>中：钱琛</p><p>日：…</p>，最后还带一句「四国语音展示请下划浏览」要去掉。
+ * @returns {{lang:string, name:string}[]}
+ */
+function cvList (html, miao) {
+  const out = []
+  for (const seg of String(html || '').split(/<\/p>/i)) {
+    const txt = seg.replace(/<[^>]+>/g, '').trim()
+    const m = txt.match(/^(中|日|英|韩)\s*[：:]\s*(.+)$/)
+    if (m) out.push({ lang: m[1], name: m[2].trim() })
+  }
+  // 观测枢没给全时，用喵喵的中/日补上
+  if (miao) {
+    if (!out.some(x => x.lang === '中') && miao.cncv) out.unshift({ lang: '中', name: miao.cncv })
+    if (!out.some(x => x.lang === '日') && miao.jpcv) out.push({ lang: '日', name: miao.jpcv })
+  }
+  // 固定按 中日英韩 排序
+  const order = { 中: 0, 日: 1, 英: 2, 韩: 3 }
+  return out.sort((a, b) => order[a.lang] - order[b.lang])
+}
+
+/**
+ * CV 压成一行：「中 钱琛 · 日 水濑祈 · 英 Amber Lee Connors · 韩 김하영」
+ * 观测枢原文是 <p>中：钱琛</p><p>日：…</p>，最后还有一句「四国语音展示请下划浏览」要去掉。
+ */
+function cvLine (html) {
+  const lines = String(html || '')
+    // 先按段落切（<p> 里可能还嵌着 <span>，不能直接全拆成换行）
+    .split(/<\/p>/i)
+    .map(s => s.replace(/<[^>]+>/g, '').trim())
+    .filter(Boolean)
+    // 只要「X：名字」这种行，语言标记限定在中日英韩
+    .map(s => s.match(/^(中|日|英|韩)\s*[：:]\s*(.+)$/))
+    .filter(Boolean)
+    .map(m => `${m[1]} ${m[2]}`)
+  return lines.join(' · ')
+}
+
+/**
+ * 角色名片：**必须用喵喵的 card.webp**，不能用观测枢的。
+ *
+ * 观测枢「名片」模块给的两张图都自带内容，放卡片里不对：
+ *   long_img —— 完整介绍页，带旅行者头像、角色名标题、纹饰说明和获得方式
+ *   card_img —— 好友列表视角的横条，左上角同样是旅行者头像
+ * 喵喵的 card.webp 才是干净的纯底纹（无头像无文字）。
+ * 喵喵没有这个角色时返回空，模板那一块会整块不显示。
+ */
+export function characterCard (name, dir) {
+  if (dir && name) {
+    const file = path.resolve(process.cwd(), dir, name, 'imgs', 'card.webp')
+    if (fs.existsSync(file)) return pathToFileURL(file).href
+  }
+  return ''
+}
+
+/**
+ * 读喵喵插件的角色 data.json（meta-gs/character/<名字>/data.json）。
+ *
+ * 比从观测枢的大段 HTML 里抠字段可靠得多：
+ *   cncv/jpcv —— 中日 CV，直接给干净的字符串
+ *   growAttr  —— 突破属性 { key:'cpct', value:19.2 }，key 形如 cpct/hp/atk/def，
+ *                就是卡片上「突破：暴击率 +19.2%」那一格的数据来源
+ *   desc      —— 一句话简介
+ *   materials —— 已按 gem/boss/specialty/normal/talent/weekly 分好类
+ * 喵喵没这个角色时返回 null，调用方退回观测枢的数据。
+ */
+const MIAO_GROW = {
+  cpct: '暴击率',
+  cdmg: '暴击伤害',
+  hp: '生命值',
+  atk: '攻击力',
+  def: '防御力',
+  em: '元素精通',
+  er: '元素充能效率',
+  spr: '元素精通'
+}
+
+function miaoData (name, dir) {
+  if (!dir || !name) return null
+  try {
+    const file = path.resolve(process.cwd(), dir, name, 'data.json')
+    if (!fs.existsSync(file)) return null
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch {
+    return null
+  }
+}
+
+/** 把喵喵的 growAttr 转成「暴击率 +19.2%」这种可读形式 */
+function growLabel (g) {
+  if (!g || !g.key) return ''
+  const k = MIAO_GROW[g.key] || g.key
+  const pct = ['cpct', 'cdmg', 'er'].includes(g.key)
+  return `${k} +${g.value}${pct ? '%' : ''}`
+}
+
+/**
+ * 角色立绘：**优先用喵喵的 gacha.webp**（统一构图、干净抠图），喵喵没有这个角色时退回观测枢的图。
+ *
+ * 观测枢的图构图不固定，常是大幅场景插画，同一个角色卡摆在一起风格不统一；
+ * gacha.webp 是官方立绘，按高度铺满、顶部对齐，人物完整、两侧自然留白。
  */
 export function characterArt (name, image, dir) {
-  if (image) return { image, local: false }
   if (dir && name) {
     const file = path.resolve(process.cwd(), dir, name, 'imgs', 'gacha.webp')
     if (fs.existsSync(file)) return { image: pathToFileURL(file).href, local: true }
   }
-  return { image: '', local: false }
+  return { image: image || '', local: false }
 }
 
 /** 命之座图标：优先用喵喵插件本地图（cons-1.webp ~ cons-6.webp），没有再用观测枢的图标兜底 */
@@ -205,7 +520,13 @@ export function renderScale () {
   return Math.min(300, Math.max(50, Number.isFinite(n) && n > 0 ? n : 100)) / 100
 }
 
-async function doRender (gameKey, entry, view, r, tplFile = TPL) {
+/** 只把模板渲染成 HTML 文件（不截图），量高、调试都用这个 */
+export function renderTemplateFile (rd, data) {
+  if (typeof rd?.dealTpl !== 'function') return null
+  return rd.dealTpl(pluginName, data)
+}
+
+async function doRender (gameKey, entry, view, r, tplFile = TPL, opts = {}) {
   const rd = await getRenderer()
   const scale = renderScale()
   const pageCfg = JSON.stringify({
@@ -220,13 +541,20 @@ async function doRender (gameKey, entry, view, r, tplFile = TPL) {
     saveId: `${gameKey}_${entry.id}`,
     imgType: 'jpeg',
     quality: r.quality || 90,
-    multiPage: tplFile === TPL,
-    multiPageHeight: Math.round((r.pageHeight || 3500) * scale),
+    // 通用长图已经自己按字数分好页，不再让渲染器再按高度硬切，免得一张表被切成两半
+    multiPage: false,
     pageGotoParams: { waitUntil: 'networkidle0', timeout: r.timeout || 60000 },
     width: SIZE.entry,
     ...view,
     bodyStyle: scale === 1 ? '' : `transform:scale(${scale});transform-origin:0 0`,
     pageCfg
+  }
+
+  // 测量模式：只落 HTML、不截图，交给量高逻辑开一页量 #container 高度
+  if (opts.measure) {
+    if (typeof rd.dealTpl !== 'function') return null
+    const file = rd.dealTpl(pluginName, data)
+    return file ? path.resolve(file) : null
   }
 
   const started = Date.now()
@@ -239,6 +567,7 @@ async function doRender (gameKey, entry, view, r, tplFile = TPL) {
   return bufs
 }
 
+
 /** 渲染一个条目，返回图片 Buffer 数组；不缓存图片，每次都重新生成 */
 export async function renderEntry (gameKey, entry, content, { onStart, dish, iconOf } = {}) {
   const cfg = getConfig()
@@ -247,7 +576,11 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
   const character = !weapon && entry.path.includes('角色') ? extractCharacter(content) : null
   const pieceArt = (setName, slot, name, order) => artifactPieceArt(setName, slot, cfg.artifact?.artDir, name, order)
   const matIcon = name => materialIcon(name, cfg.material?.artDir)
-  const card = (weapon || character) ? null : buildCard(entry, content, { dish, iconOf, pieceArt, matIcon })
+  // nanoka 只用于「敌人」图鉴，别的分类一律不碰（它的数值只对怪物有意义）。
+  // 先取一次第三方精确数值（HP/攻击/防御/精通/八项抗性），拿不到就退回观测枢的约数
+  const isMonster = !weapon && !character && entry.path[entry.path.length - 1] === '敌人'
+  const nano = isMonster ? await monsterStats(entry.title).catch(() => null) : null
+  const card = (weapon || character) ? null : buildCard(entry, content, { dish, iconOf, pieceArt, matIcon, nano })
 
   let view
   let tplFile = TPL
@@ -255,13 +588,20 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
     tplFile = WTPL
     const wc = cfg.weapon || {}
     const chars = weapon.characters || []
+    // 武器名用汉仪文黑（原神 UI 用的就是这一系），本机没有该文件时模板会回退系统字体
+    const fontFile = path.resolve(process.cwd(), 'resources/common/font/HYWH-65W.woff')
     view = {
       ...weapon,
+      fontUrl: fs.existsSync(fontFile) ? pathToFileURL(fontFile).href : '',
+      // 双主题：parchment（羊皮纸+暗金）/ azure（蓝白），配置留空即随机
+      skin: pickSkin(wc.skin),
       ...weaponArt(weapon, wc.artDir),
       characters: chars.slice(0, 6),
       width: SIZE.weapon[0],
       height: SIZE.weapon[1],
       stars: Array.from({ length: Math.min(weapon.rate || 0, 5) }, (_, i) => i),
+      // 立绘背景星芒按星级取色（五星金 / 四星紫 / 三星及以下蓝），和游戏里一致
+      rayId: (weapon.rate || 0) >= 5 ? 'ray5' : (weapon.rate || 0) >= 4 ? 'ray4' : 'ray3',
       materials: (weapon.materials || []).map(m => ({ ...m, img: matIcon(m.name) || m.img })),
       days: materialDays(weapon.materials, wc.domainDays),
       obtainWide: String(weapon.obtain || '').length > 6,
@@ -276,55 +616,103 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
       const local = matIcon(m.name)
       return { ...m, img: local || m.img, local: !!local }
     }
+    // 喵喵的角色 data.json：补 CV、突破属性、简介这些观测枢给得不干净或没有的字段
+    const miao = miaoData(character.name, cc.artDir)
+    // 料理图四角透明，采样它的边缘色当容器底色，圆角处才不会漏出卡片色
+    const dishBg = character.dish?.img ? await dishBgColor(character.dish.img) : ''
     view = {
       ...character,
       element: character.element || (entry.tags || []).find(t => t.k === '元素')?.v || '',
       ...characterArt(character.name, character.image, cc.artDir),
+      // 名片一律用喵喵的 card.webp（观测枢那两张都带旅行者头像）
+      namecard: characterCard(character.name, cc.artDir),
       // 天赋材料和突破材料一样优先用喵喵的透明底图标；喵喵没有的（如智识之冕）才用观测枢的，
       // 观测枢的是自带品质底色和星级的卡片图，模板里不加内边距直接铺满方块（local=false），不然就成了框里套框
       materials: character.materials.map(charMat),
       talentMaterials: (character.talentMaterials || []).map(charMat),
+      // 概览页只展示 5 类关键素材（特产/幻人/周本/怪物/天赋书），避免 10 个格子铺一大片
+      keyMaterials: keyMaterials(character.materials.map(charMat), (character.talentMaterials || []).map(charMat)),
+      dishBg,
+      // 角色属性：90 级基础 / 满级含武器 两套并排
+      attrs: charAttrs(miao),
+      // 一句话简介：喵喵的 desc 比观测枢的长篇概述更适合放标题下
+      intro: miao?.desc || '',
+      // CV：中日英韩四国，观测枢那份最全（喵喵只有中日）
+      cvList: cvList(character.cv, miao),
       constellations: character.constellations.map(c => {
         const local = characterConsArt(character.name, c.level, cc.artDir)
-        return { ...c, icon: local || c.icon, localIcon: !!local }
+        // 命座名通常是一整句诗（「爱是难驯鸟，哀乞亦无用。」），一排六格放不下，
+        // 去掉书名号只留前半句，完整名字放 title 里
+        // 命座名是一整句诗，图标下放不下。名字统一列在底部图例里，这里只去掉书名号
+        const plainName = String(c.name || '').replace(/[「」『』]/g, '').trim()
+        return { ...c, icon: local || c.icon, localIcon: !!local, plainName }
       }),
       stars: Array.from({ length: Math.min(character.star || 0, 5) }, (_, i) => i),
+      // 角色卡也支持双主题，配置留空即随机
+      skin: pickSkin(cc.skin),
       width: SIZE.character,
       height: 0,
       time: '',
       entryId: entry.id
     }
     // 一张长图在手机上缩下来字太小，拆成几张窄图：概览 / 天赋 / 命之座+推荐装备，没内容的页不出
+    // 天赋页原本 6 个技能挤一页，3 张数值表把高度撑到 5000+，手机上缩得看不清；
+    // 拆成「战斗天赋」（带数值表的普通攻击/战技/爆发）和「被动天赋」（突破/固有）两页
+    view.activeTalents = view.talents.filter(t => t.table)
+    view.passiveTalents = view.talents.filter(t => !t.table)
     view.pages = [
       'overview',
-      view.talents.length && 'talents',
-      (view.constellations.length || view.recommendWeapons.length || view.recommendArtifacts.length) && 'cons'
+      view.activeTalents.length && 'talents',
+      view.passiveTalents.length && 'passive'
+      // 命之座和推荐装备两块已去掉（用户要求），模板里对应分支也一并删了
     ].filter(Boolean)
   } else if (card) {
     tplFile = CTPL
+    const cc = cfg.card || {}
+    // 标题用汉仪文黑，和武器卡一致；缺字体时模板回退系统黑体
+    const fontFile = path.resolve(process.cwd(), 'resources/common/font/HYWH-65W.woff')
+    const w = SIZE.card[0]
     view = {
       ...card,
+      fontUrl: fs.existsSync(fontFile) ? pathToFileURL(fontFile).href : '',
+      // 双主题：parchment（羊皮纸+暗金）/ azure（蓝白），配置留空即随机
+      skin: pickSkin(cc.skin),
       stars: Array.from({ length: Math.min(card.stars || 0, 5) }, (_, i) => i),
       summary: card.summary || '',
       art: card.art || null,
       bottom: card.bottom || '',
-      width: SIZE.card[0],
+      width: w,
       height: card.mainHeight ? 0 : SIZE.card[1],
+      // 让内容决定版式：横版装不下就转 760 宽的竖版，再多就分页（见 layoutCard）
+      mode: 'wide',
+      tallWidth: 760,
       mainHeight: card.mainHeight || 0,
       time: '',
       entryId: entry.id
     }
+    Object.assign(view, await layoutCard(entry, view, r))
   } else {
     const sections = pickSections(content, r)
     if (!sections.length) throw new Error('这个条目没有可显示的正文')
     const icon = [entry.icon, content.icon].find(u => typeof u === 'string' && /^https?:\/\//.test(u)) || ''
+    const pages = paginateSections(sections)
+    const title = content.title || entry.title
+    const summary = typeof content.summary === 'string' ? content.summary.trim() : ''
+    const tags = headerTags(entry.tags)
+    const timeText = new Date().toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' })
     view = {
-      title: content.title || entry.title,
-      summary: typeof content.summary === 'string' ? content.summary.trim() : '',
-      crumb: entry.path.filter(p => p !== '图鉴').join(' / '),
-      icon,
-      ...headerTags(entry.tags),
-      sections,
+      title,
+      pages,
+      // 分页后的每一页都拍平到一个数组里，模板只写一层 each，避开嵌套循环
+      // 正文塞在 <script type="text/plain"> 里，</script 必须打断，否则会提前闭合标签
+      sections: pages.flatMap(p => p.sections.map(sec => ({
+        name: sec.name,
+        kind: sec.kind || '',
+        page: p.no,
+        html: String(sec.html || '').replace(/<\/(script)/gi, '<\\/$1')
+      }))),
+      pageHtml: buildPagesHtml(pages, { title, summary, icon, tags, time: timeText }),
+      pageCount: pages.length,
       entryId: entry.id
     }
   }
@@ -337,10 +725,12 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
   const job = (async () => {
     onStart?.()
     const bufs = []
-    if (view.pages) {
+    // 角色卡的 pages 是页名数组，通用长图的 pages 是页块对象；两种都逐页渲染
+    const pageList = view.pages ? view.pages.map(p => (typeof p === 'string' ? p : p.no)) : null
+    if (pageList) {
       // 分页逐张排队渲染，不一次占住渲染器太久
-      for (const [i, page] of view.pages.entries()) {
-        const pv = { ...view, page, pageNo: i + 1, pageCount: view.pages.length }
+      for (const [i, page] of pageList.entries()) {
+        const pv = { ...view, page, pageNo: i + 1, pageCount: pageList.length }
         bufs.push(...await enqueue(() => doRender(gameKey, { ...entry, id: `${entry.id}_${page}`, title: `${entry.title}·${i + 1}` }, pv, r, tplFile)))
       }
     } else {
@@ -367,4 +757,4 @@ export async function renderHelp (gameKey, view) {
   const bufs = await enqueue(() => doRender(gameKey, { id: 'help', title: '帮助' }, data, r, HTPL))
   if (!bufs.length) throw new Error('渲染器没有返回图片，看一下后台日志')
   return bufs
-}
+}

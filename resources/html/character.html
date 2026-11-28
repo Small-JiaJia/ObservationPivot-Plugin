@@ -1,315 +1,425 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN"{{if skin}} data-skin="{{skin}}"{{/if}}>
 <head>
 <meta charset="utf-8">
+<script>
+/* 双主题：parchment（羊皮纸+暗金）/ azure（快乐蓝白）。Node 侧没指定时就在页面里随机一个 */
+(function () {
+  var el = document.documentElement;
+  if (!el.dataset.skin) el.dataset.skin = Math.random() < 0.5 ? 'parchment' : 'azure';
+})();
+</script>
 <style>
+  {{if fontUrl}}@font-face { font-family: "HYWH"; src: url("{{fontUrl}}") format("woff"); font-display: block; }{{/if}}
+  /* ── 主题一：羊皮纸 + 暗金 ── */
   :root {
-    --bg: #F3F1ED;
-    --card: #FAF9F6;
-    --line: #E2D8C7;
-    --line-deep: #D6C8B0;
+    --bg: #F4F1EC;
+    --bg-deco: radial-gradient(circle at 18% 8%, rgba(196, 168, 122, .10), transparent 42%),
+               radial-gradient(circle at 84% 92%, rgba(196, 168, 122, .08), transparent 46%),
+               repeating-linear-gradient(90deg, rgba(120, 100, 70, .018) 0 2px, transparent 2px 28px);
+    --card: #FBF9F5;
+    --line: #E6DDCC;
+    --line-deep: #D3C3A8;
     --ink: #2E2A25;
-    --ink-soft: #5F574C;
+    --ink-soft: #6F665A;
+    --ink-faint: #A2947F;
     --accent: #9C6B3C;
+    --accent-2: #C08A4E;
+    --head-ink: #FDFAF3;
+    --pill-k: #8A6B42;
+    --pill-bd: #DCCFB8;
+    --slot: rgba(156, 107, 60, .05);
+    --icon-bg: linear-gradient(160deg, #E6D9C3, #CDB898);
+    --icon-deep-1: #A08B6B; --icon-deep-2: #6E5C42;
+    --dish-bg: #E9E2D4;
     --sans: "Noto Sans CJK SC", "Source Han Sans SC", "Source Han Sans CN", "HarmonyOS Sans SC", "Microsoft YaHei", "WenQuanYi Micro Hei", sans-serif;
+    /* 原神 UI 用的就是汉仪文黑这一系；fontUrl 注入了就用它，本机缺字体时回退系统黑体 */
+    --gfont: "HYWH", "Noto Sans CJK SC", "Source Han Sans SC", "Microsoft YaHei", sans-serif;
   }
+
+  /* ── 主题二：快乐蓝白 ── */
+  html[data-skin="azure"] {
+    --bg: #EDF6FD;
+    --bg-deco: radial-gradient(circle at 18% 8%, rgba(120, 180, 225, .10), transparent 42%),
+               radial-gradient(circle at 84% 92%, rgba(120, 180, 225, .08), transparent 46%),
+               repeating-linear-gradient(90deg, rgba(110, 170, 215, .035) 0 2px, transparent 2px 28px);
+    --card: #FFFFFF;
+    --line: rgba(128, 178, 214, .42);
+    --line-deep: rgba(96, 156, 202, .6);
+    --ink: #1E3A50;
+    --ink-soft: #456A86;
+    --ink-faint: #7C9AB0;
+    --accent: #1E5F8E;
+    --accent-2: #3B88BB;
+    --head-ink: #FFFFFF;
+    --pill-k: #3D7099;
+    --pill-bd: #B4D6EA;
+    --slot: rgba(96, 156, 202, .055);
+    --icon-bg: linear-gradient(160deg, #D6EAF8, #A9CEE6);
+    --icon-deep-1: #7FA6C8; --icon-deep-2: #4E7CA4;
+    --dish-bg: #DCEBF7;
+  }
+
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--bg); }
-  /* 手机上图片会被缩到屏幕宽（约 360~430 逻辑像素），画布 800 宽时正文 19px 缩完大约 9~10 号字，勉强是聊天正文的大小 */
-  body { font-family: var(--sans); color: var(--ink); font-size: 19px; line-height: 1.75; }
+  body { font-family: var(--sans); color: var(--ink); font-size: 18px; line-height: 1.7; -webkit-font-smoothing: antialiased; }
+
   #container {
-    position: relative; display: flex; flex-direction: column; gap: 18px; width: {{width}}px; padding: 34px 34px 20px; overflow: hidden;
-    background: repeating-linear-gradient(90deg, rgba(120, 100, 70, .025) 0 2px, transparent 2px 26px), var(--bg);
+    position: relative; display: flex; flex-direction: column; gap: 0;
+    width: {{width}}px; padding: 0 0 16px; overflow: hidden;
+    background: var(--bg-deco), var(--bg);
   }
+  #container > * { position: relative; }
+  .body { display: flex; flex-direction: column; gap: 14px; padding: 14px 28px 0; }
 
-  /* 外框：双线描边 + 四角圆点 */
-  .frame, .frame::after { position: absolute; border: 1.5px solid var(--line-deep); pointer-events: none; }
-  .frame { inset: 10px; border-radius: 16px; }
-  .frame::after { content: ""; inset: 5px; border-width: 1px; border-color: var(--line); border-radius: 12px; }
-  .corner { position: absolute; width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--line-deep); background: var(--bg); }
-  .corner.tl { left: 5px; top: 5px; } .corner.tr { right: 5px; top: 5px; }
-  .corner.bl { left: 5px; bottom: 5px; } .corner.br { right: 5px; bottom: 5px; }
-  #container > :not(.frame):not(.corner) { position: relative; }
+  /* ══════════ 头部：左侧竖线 + 大标题 + 右侧星标 ══════════ */
+  .head { position: relative; padding: 18px 28px 15px; overflow: hidden; }
+  .head::before { content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, var(--slot), transparent 86%); pointer-events: none; }
+  .head::after { content: ""; position: absolute; left: 28px; top: 24px; bottom: 20px; width: 3px;
+    border-radius: 2px; background: linear-gradient(180deg, var(--accent), transparent); }
+  .head-in { position: relative; display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-left: 16px; }
+  .head-l { min-width: 0; }
+  .head-name { display: flex; align-items: baseline; gap: 10px; }
+  .head-name h1 { margin: 0; font-family: var(--gfont); font-size: 46px; font-weight: 900;
+    letter-spacing: 4px; line-height: 1.1; color: var(--ink); }
+  .head-no { font-size: 14px; font-weight: 700; letter-spacing: 2px; color: var(--accent); opacity: .6; }
+  .head-sub { margin-top: 3px; font-size: 17px; font-weight: 600; letter-spacing: 2.5px; color: var(--accent); }
+  .head-r { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+  .stars { display: flex; gap: 3px; }
+  .stars svg { width: 24px; height: 24px; filter: drop-shadow(0 1px 2px rgba(180, 120, 0, .28)); }
+  .head-brand { font-size: 12.5px; letter-spacing: 2px; color: var(--ink-soft); opacity: .8; }
 
-  /* 标题 */
-  .title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-  .title { margin: 0; font-size: 40px; font-weight: 900; letter-spacing: 1px; line-height: 1.25; color: var(--ink); }
-  .title .accent { color: var(--accent); }
-  .title small { font-size: 26px; font-weight: 700; color: var(--ink-soft); letter-spacing: 2px; }
-  .brand { flex: none; margin-top: 8px; font-size: 20px; color: var(--accent); letter-spacing: 2px; opacity: .85; }
-  .stars { display: flex; gap: 5px; margin-top: -8px; }
-  .stars svg { width: 30px; height: 30px; filter: drop-shadow(0 2px 2px rgba(180, 120, 0, .25)); }
+  /* 分隔装饰 */
+  .rule { display: flex; align-items: center; gap: 8px; padding: 0 28px; }
+  .rule i { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--line-deep), transparent); }
+  .rule b { width: 6px; height: 6px; background: var(--accent); opacity: .45; transform: rotate(45deg); flex: none; }
 
-  .card { background: var(--card); border-radius: 10px; box-shadow: 0 2px 10px rgba(120, 100, 70, .08); border: 1px solid rgba(226, 216, 199, .6); padding: 16px 22px 18px; }
-  .card h2 { margin: 0 0 12px; display: flex; align-items: center; justify-content: center; gap: 12px; font-size: 24px; font-weight: 700; color: #4E4841; letter-spacing: 3px; }
-  .card h2::before, .card h2::after { content: ""; flex: 1; max-width: 90px; height: 1px; background: linear-gradient(90deg, transparent, var(--line-deep)); }
-  .card h2::after { transform: scaleX(-1); }
-  .card .note { margin: -6px 0 12px; text-align: center; font-size: 15px; color: #8C8375; }
-  .rich { color: var(--ink-soft); overflow-wrap: anywhere; }
-  .rich p { margin: 0 0 .45em; }
-  .rich p:last-child { margin-bottom: 0; }
-  .rich .hl { color: var(--accent); }
-  .summary { font-size: 18px; }
+  /* CV：中日英韩四国标签 */
+  .cv-row { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+  /* CV 标签：原来底色和字都偏淡，加深一档 */
+  .cv-item { display: flex; align-items: baseline; gap: 6px; padding: 3px 10px; border-radius: 5px;
+    background: var(--card); border: 1.5px solid var(--pill-bd); }
+  .cv-lang { font-size: 12px; font-weight: 800; color: var(--accent); }
+  .cv-name { font-size: 14px; font-weight: 600; color: var(--ink); }
 
-  /* 首页：立绘 + 资料/属性 */
-  /* 立绘和「基础资料」并排、两边等高；「满级属性」挪到下面整行两列排，避免右侧比立绘高出一大截、立绘下面空一块 */
-  .main { display: grid; grid-template-columns: 330px 1fr; gap: 18px; align-items: stretch; }
-  .side { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-  /* 观测枢的图构图不固定，宽度铺满、高度跟着图片比例走，完整显示不裁剪；
-     喵喵本地立绘是竖长的半身/全身图，没有固有高度，跟右侧资料卡等高并裁剪铺满 */
-  .art { position: relative; border-radius: 12px; overflow: hidden; border: 2px solid var(--line-deep); background: linear-gradient(160deg, #F4EEE3, #EADFCB); box-shadow: inset 0 0 0 4px #FBF8F2; }
-  .art.fixed { min-height: 380px; }
+  /* 简介 */
+  .intro { font-size: 16px; line-height: 1.8; color: var(--ink); opacity: .88; }
+
+  /* ══════════ 主区：立绘（不裁切）+ 右侧 ══════════ */
+  /* 立绘图是 320×1024（3.2:1 的竖长条），列宽直接决定高度：
+     300px → 950px 高，右侧只有 ~590px，会空一大片；
+     收到 228px → 约 730px，和右栏（资料+名片+属性+命座）基本齐平 */
+  /* gacha.webp 只有 320×1024（3.2:1 的窄条），列宽给足才看得清人物；
+     280px → 约 890px 高，右栏靠属性/命座/素材把高度补上 */
+  .hero { display: grid; grid-template-columns: 280px 1fr; gap: 16px; align-items: start; }
+
+  /* 立绘：完整显示不裁切，高度由图片自身决定 */
+  .art { position: relative; border-radius: 12px; overflow: hidden;
+    background: var(--icon-bg); border: 2px solid var(--line-deep);
+    box-shadow: inset 0 0 0 4px var(--card), 0 3px 14px rgba(120, 100, 70, .1); }
   .art-img { display: block; width: 100%; height: auto; }
-  .art-img.local { position: absolute; inset: 0; height: 100%; object-fit: cover; object-position: 50% 6%; }
-  .art-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 17px; color: #A89E8E; letter-spacing: 2px; }
+  .art-empty { display: flex; align-items: center; justify-content: center; min-height: 360px;
+    font-size: 16px; color: var(--ink-faint); letter-spacing: 2px; }
 
-  .info { display: flex; flex-direction: column; }
-  .kv { display: flex; flex-direction: column; }
-  .info .kv { flex: 1; justify-content: space-evenly; }
-  .kv-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 2px; }
-  .kv-row + .kv-row { border-top: 1px dashed var(--line); }
-  .kv-k { flex: none; font-weight: 700; color: var(--accent); }
-  .kv-v { min-width: 0; text-align: right; color: var(--ink-soft); }
-  .kv.cols2 { display: grid; grid-template-columns: 1fr 1fr; column-gap: 36px; }
-  .kv.cols2 .kv-row { border-top: none; border-bottom: 1px dashed var(--line); }
-  .kv.cols2 .kv-row:last-child, .kv.cols2 .kv-row:nth-last-child(2):nth-child(odd) { border-bottom: none; }
+  .side { display: flex; flex-direction: column; gap: 11px; min-width: 0; }
+  /* 没有特殊料理的角色（不是人人都有），让素材块把剩余高度吃掉，右栏不留空 */
+  .side .block.grow { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
 
-  /* 材料 / 推荐装备：图标网格 */
-  .icons { display: flex; flex-wrap: wrap; gap: 14px 12px; justify-content: center; }
-  .icon-cell { width: 108px; }
-  .tile { position: relative; width: 84px; height: 84px; margin: 0 auto; border-radius: 9px; overflow: hidden; background: linear-gradient(160deg, #6E8FB0, #4F6E8E); box-shadow: 0 2px 4px rgba(40, 30, 20, .18); }
-  .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  /* 喵喵的透明底材料图标留白差别很大，加内边距 + contain 统一大小；
-     观测枢兜底的材料图和推荐装备一样是自带底色的方形卡片图，不加 .mat，直接铺满 */
-  .tile.mat { padding: 10px; }
-  .tile.mat img { object-fit: contain; }
-  .tile .num { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(30, 24, 18, .62); color: #fff; font-size: 15px; font-weight: 700; line-height: 22px; text-align: center; }
-  .icon-name { margin-top: 5px; font-size: 15px; line-height: 1.35; text-align: center; color: var(--ink-soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  /* 资料四格 */
+  .kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kv-pill { display: flex; align-items: baseline; gap: 8px; padding: 8px 12px; border-radius: 7px;
+    background: var(--card); border: 1.5px solid var(--pill-bd); }
+  .kv-k { flex: none; font-size: 14px; font-weight: 700; color: var(--pill-k); letter-spacing: .5px; }
+  .kv-k::before { content: "◆"; margin-right: 5px; font-size: 7.5px; color: var(--accent); opacity: .5; vertical-align: 1px; }
+  .kv-v { flex: 1; text-align: right; font-size: 16px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: start; }
-  .cv { font-size: 17px; }
-  .dish { display: flex; gap: 14px; align-items: flex-start; }
-  .dish .tile { flex: none; margin: 0; }
-  .dish-name { font-weight: 700; color: var(--ink); }
-  .dish-lines { font-size: 16px; line-height: 1.65; color: var(--ink-soft); }
-  .dish-lines p { margin: 0 0 .3em; }
-  .namecard { display: block; width: 100%; height: auto; border-radius: 10px; border: 2px solid var(--line-deep); }
+  /* 名片 */
+  .namecard-box { position: relative; border-radius: 9px; overflow: hidden;
+    border: 1.5px solid var(--line-deep); box-shadow: 0 2px 8px rgba(120, 100, 70, .08); }
+  .namecard-box img { display: block; width: 100%; height: auto; }
+  .namecard-tag { position: absolute; right: 7px; top: 7px; padding: 2px 9px; font-size: 12px; font-weight: 700;
+    letter-spacing: .5px; color: #fff; background: rgba(170, 90, 60, .9); border-radius: 4px; }
 
-  /* 天赋 / 命之座 */
-  .skill { display: flex; flex-direction: column; gap: 10px; }
-  .skill-head { display: flex; align-items: center; gap: 14px; }
-  .skill-icon { flex: none; width: 58px; height: 58px; border-radius: 50%; background: linear-gradient(160deg, #7B6A55, #4E4236); display: flex; align-items: center; justify-content: center; overflow: hidden; box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--line-deep); }
-  .skill-icon img { width: 74%; height: 74%; object-fit: contain; }
-  /* 观测枢的天赋/命座图标自带一圈圆形底色（图片四周还留了一点透明边），按原来 74% 缩在棕色圆里会露出一圈棕底；
-     改成放大铺满、由外框圆形裁掉透明边。喵喵的本地命座图标是透明底的纯图案，仍然缩小放在棕色圆底上 */
-  .skill-icon.full img { width: 112%; height: 112%; max-width: none; flex: none; object-fit: cover; }
-  .skill-name { font-size: 24px; font-weight: 700; color: var(--ink); line-height: 1.3; }
-  .skill-tag { flex: none; margin-left: auto; font-size: 15px; color: var(--accent); border: 1px solid var(--accent); border-radius: 5px; padding: 1px 10px; }
-  .skill-desc { font-size: 18px; line-height: 1.8; }
+  /* ══════════ 区块标题 ══════════ */
+  .sec { display: flex; align-items: baseline; gap: 9px; margin-bottom: 8px; }
+  .sec-t { font-size: 17px; font-weight: 800; letter-spacing: 2.5px; color: var(--accent); }
+  .sec-t::before { content: ""; display: inline-block; width: 4px; height: 15px; margin-right: 8px;
+    background: var(--accent); border-radius: 2px; vertical-align: -1px; opacity: .8; }
+  .sec-line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--line-deep), transparent); }
+  .sec-note { flex: none; font-size: 12.5px; color: var(--ink-faint); letter-spacing: .5px; }
 
-  /* 固定列宽：左侧名称列固定 25%，数值列平分剩下的；不然像兹白「34.6%+34.6%防御力」这种长数值会把名称列挤成一个字一行 */
-  table.scale { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 16px; line-height: 1.45; background: #fff; border: 1px solid var(--line); }
-  table.scale th, table.scale td { padding: 6px 4px; border: 1px solid var(--line); text-align: center; overflow-wrap: anywhere; }
-  table.scale thead th { background: #EFE8DC; color: #4E4841; font-weight: 700; }
-  table.scale thead th:first-child { width: 25%; }
-  table.scale tbody th { text-align: left; font-weight: 500; color: var(--ink); background: #FBF8F2; }
-  table.scale td { color: var(--ink-soft); font-size: 15px; word-break: keep-all; }
-  table.scale tbody tr:nth-child(even) td { background: #FCFAF6; }
+  .block { padding: 11px 13px 13px; border-radius: 10px; background: var(--card);
+    border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(120, 100, 70, .045); }
 
-  .cons-list { display: flex; flex-direction: column; }
-  .cons-item { padding: 14px 0; }
-  .cons-item:first-child { padding-top: 2px; }
-  .cons-item + .cons-item { border-top: 1px dashed var(--line); }
-  .cons-item .skill-desc { margin-top: 8px; }
-  .lv { flex: none; margin-left: auto; font-size: 16px; font-weight: 700; color: #fff; background: var(--accent); border-radius: 5px; padding: 1px 10px; }
-  .sub-title { margin: 4px 0 10px; text-align: center; font-size: 17px; color: #8C8375; letter-spacing: 2px; }
+  /* ══════════ 属性：四格一行 ══════════ */
+  .attr-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .attr-cell { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 4px;
+    border-radius: 7px; background: var(--slot); border: 1px solid transparent; }
+  .attr-cell.grow { border-color: var(--line-deep); background: var(--card); }
+  .attr-k { font-size: 12.5px; letter-spacing: .5px; color: var(--ink-faint); }
+  .attr-v { font-size: 19px; font-weight: 800; color: var(--ink); font-variant-numeric: tabular-nums; }
+  .attr-cell.grow .attr-v { color: var(--accent); }
 
-  .foot { display: flex; justify-content: space-between; font-size: 13px; color: #A89E8E; }
+  /* ══════════ 命座：图标一排，名字列在底部 ══════════ */
+  .cons-bar { display: grid; grid-template-columns: repeat(6, 1fr); gap: 7px; }
+  .cons-cell { display: flex; min-width: 0; }
+  .cons-ic { position: relative; width: 100%; aspect-ratio: 1 / 1; border-radius: 9px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 38% 30%, var(--icon-deep-1), var(--icon-deep-2));
+    border: 1.5px solid var(--line-deep); box-shadow: 0 1px 5px rgba(120, 100, 70, .14); }
+  .cons-ic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .cons-ic.local img { width: 74%; height: 74%; object-fit: contain; }
+  /* 名字挪到底部后，编号回到图标右下角的小圆点，和下方图例的编号对应 */
+  .cons-no { position: absolute; right: 3px; bottom: 3px; width: 16px; height: 16px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 10px; font-weight: 800; line-height: 1;
+    color: var(--accent); background: rgba(255, 253, 248, .92); border: 1px solid var(--line-deep); }
+
+  /* 图例：编号 + 全名，两列排开，长名字能完整显示 */
+  .cons-legend { margin: 9px 0 0; padding: 8px 0 0; list-style: none;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12px;
+    border-top: 1px dashed var(--line); }
+  .cons-legend li { display: flex; align-items: baseline; gap: 6px; min-width: 0; font-size: 12px; line-height: 1.5; }
+  .cons-legend b { flex: none; width: 14px; height: 14px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 9.5px; font-weight: 800; color: var(--accent);
+    background: var(--slot); border: 1px solid var(--line-deep); }
+  .cons-legend span { min-width: 0; color: var(--ink-soft); }
+
+  /* ══════════ 素材 + 料理 ══════════ */
+  .pair { display: grid; grid-template-columns: 1.05fr 1fr; gap: 12px; align-items: start; }
+
+  .mat-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; }
+  .mat-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+  .mat-c { width: 60px; height: 60px; border-radius: 50%; overflow: hidden; display: flex;
+    align-items: center; justify-content: center; background: var(--icon-bg);
+    border: 2px solid var(--card); box-shadow: 0 0 0 1.5px var(--line-deep); }
+  .mat-c img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .mat-c.soft { padding: 8px; }
+  .mat-c.soft img { object-fit: contain; }
+  .mat-k { margin-top: 3px; font-size: 12.5px; font-weight: 700; color: var(--accent); white-space: nowrap; line-height: 1.3; }
+  .mat-n { margin-top: 1px; font-size: 10.5px; line-height: 1.3; text-align: center; color: var(--ink-faint);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; max-width: 100%; }
+
+  /* 特殊料理：图标加大、文字紧贴，纵向填满不留白 */
+  .dish { display: flex; gap: 14px; align-items: center; min-height: 0; }
+  /* 观测枢的料理图是 123×128，四角透明、四条边是图片自己的背景色。
+     容器底色用**采样出来的边缘色**（Node 侧算好塞进 dishBg），
+     圆角处就和图片无缝衔接，图案一点不裁。采样失败时退回默认底色。 */
+  .dish-ic { flex: none; width: 96px; height: 96px; border-radius: 10px; overflow: hidden;
+    background: var(--dish-bg); border: 1.5px solid var(--line-deep);
+    box-shadow: 0 2px 7px rgba(120, 100, 70, .12); }
+  .dish-ic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .dish-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+  .dish-nm { font-size: 16px; font-weight: 800; color: var(--accent); letter-spacing: .5px; line-height: 1.35; }
+  .dish-ln { font-size: 13px; line-height: 1.6; color: var(--ink-soft); }
+
+  /* ══════════ 天赋页 ══════════ */
+  .skill { padding: 13px 15px 15px; border-radius: 10px; background: var(--card);
+    border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(120, 100, 70, .045); }
+  .skill-head { display: flex; align-items: center; gap: 11px; margin-bottom: 8px; }
+  .skill-icon { flex: none; width: 52px; height: 52px; border-radius: 50%; overflow: hidden;
+    background: var(--icon-bg); border: 2px solid var(--card); box-shadow: 0 0 0 1.5px var(--line-deep); }
+  .skill-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .skill-name { font-size: 18px; font-weight: 800; color: var(--accent); letter-spacing: .5px; }
+  .skill-tag { margin-left: auto; flex: none; padding: 1px 9px; font-size: 12.5px; font-weight: 700;
+    color: var(--accent); border: 1px solid var(--accent); border-radius: 4px; opacity: .8; }
+  .skill-desc { font-size: 15.5px; line-height: 1.75; color: var(--ink-soft); }
+  .skill-desc p { margin: 0 0 .38em; } .skill-desc p:last-child { margin-bottom: 0; }
+  .skill-desc.long { column-count: 2; column-gap: 22px; }
+  .skill-desc b { color: var(--accent); }
+
+  table.scale { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: 12.5px; }
+  table.scale th, table.scale td { padding: 4px 5px; text-align: center; border-bottom: 1px solid var(--line); }
+  table.scale thead th { font-weight: 700; color: var(--accent); background: var(--slot); }
+  table.scale tbody th { text-align: left; font-weight: 600; color: var(--ink-soft); white-space: nowrap; }
+  table.scale td { color: var(--ink); font-variant-numeric: tabular-nums; }
+
+  .foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--ink-faint); padding: 12px 28px 0; }
 </style>
 </head>
-<body style="{{bodyStyle}}">
-<div id="container" style="--accent: {{accent || '#9C6B3C'}}">
-  <div class="frame"></div>
-  <i class="corner tl"></i><i class="corner tr"></i><i class="corner bl"></i><i class="corner br"></i>
-
+<body>
+<div id="container" style="--accent: {{accent || ''}}">
   <svg width="0" height="0" style="position:absolute">
     <defs>
       <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#FFE266"/>
+        <stop offset="0" stop-color="#FFE066"/>
         <stop offset="1" stop-color="#F4A60C"/>
       </linearGradient>
     </defs>
   </svg>
 
   {{if page === 'overview'}}
-  <div class="title-row">
-    <h1 class="title">「{{if title}}<span class="accent">{{title}}</span> · {{/if}}{{name}}」</h1>
-    <span class="brand">观测枢</span>
-  </div>
-  {{if stars.length}}
-  <div class="stars">
-    {{each stars}}<svg viewBox="-16 -16 32 32"><path d="M0 -14 L4.1 -5.6 L13.3 -4.3 L6.7 2.1 L8.2 11.3 L0 7 L-8.2 11.3 L-6.7 2.1 L-13.3 -4.3 L-4.1 -5.6Z" fill="url(#gold)" stroke="#F4B21A" stroke-width="2" stroke-linejoin="round"/></svg>{{/each}}
-  </div>
-  {{/if}}
-
-  {{if summary}}<div class="card summary rich">{{@ summary}}</div>{{/if}}
-
-  <div class="main">
-    <div class="art{{if local || !image}} fixed{{/if}}">
-      {{if image}}<img class="art-img{{if local}} local{{/if}}" src="{{image}}" referrerpolicy="no-referrer">{{else}}<div class="art-empty">未获取到图片</div>{{/if}}
-    </div>
-    <div class="card info">
-      <h2>基础资料</h2>
-      <div class="kv">
-        {{if element}}<div class="kv-row"><span class="kv-k">元素</span><span class="kv-v">{{element}}</span></div>{{/if}}
-        {{if weaponType}}<div class="kv-row"><span class="kv-k">武器</span><span class="kv-v">{{weaponType}}</span></div>{{/if}}
-        {{if position}}<div class="kv-row"><span class="kv-k">定位</span><span class="kv-v">{{position}}</span></div>{{/if}}
-        {{if affiliation}}<div class="kv-row"><span class="kv-k">所属</span><span class="kv-v">{{affiliation}}</span></div>{{/if}}
-        {{if birthday}}<div class="kv-row"><span class="kv-k">生日</span><span class="kv-v">{{birthday}}</span></div>{{/if}}
-        {{if constellationName}}<div class="kv-row"><span class="kv-k">命之座</span><span class="kv-v">{{constellationName}}</span></div>{{/if}}
-      </div>
-    </div>
-  </div>
-
-  {{if stats.length}}
-  <div class="card">
-    <h2>满级属性</h2>
-    <div class="kv cols2">
-      {{each stats s}}<div class="kv-row"><span class="kv-k">{{s.key}}</span><span class="kv-v">{{s.value}}</span></div>{{/each}}
-    </div>
-  </div>
-  {{/if}}
-
-  {{if materials.length}}
-  <div class="card">
-    <h2>突破材料</h2>
-    <p class="note">1 → 90 级突破合计</p>
-    <div class="icons">
-      {{each materials m}}
-      <div class="icon-cell">
-        <div class="tile{{if m.local}} mat{{/if}}">{{if m.img}}<img src="{{m.img}}" referrerpolicy="no-referrer">{{/if}}{{if m.num}}<span class="num">×{{m.num}}</span>{{/if}}</div>
-        <span class="icon-name">{{m.name}}</span>
-      </div>
-      {{/each}}
-    </div>
-  </div>
-  {{/if}}
-
-  {{if talentMaterials.length}}
-  <div class="card">
-    <h2>天赋升级材料</h2>
-    <p class="note">单个天赋 1 → 10 级合计，三个战斗天赋全满需 ×3</p>
-    <div class="icons">
-      {{each talentMaterials m}}
-      <div class="icon-cell">
-        <div class="tile{{if m.local}} mat{{/if}}">{{if m.img}}<img src="{{m.img}}" referrerpolicy="no-referrer">{{/if}}{{if m.num}}<span class="num">×{{m.num}}</span>{{/if}}</div>
-        <span class="icon-name">{{m.name}}</span>
-      </div>
-      {{/each}}
-    </div>
-  </div>
-  {{/if}}
-
-  {{if cv || dish}}
-  <div class="{{if cv && dish}}duo{{else}}side{{/if}}">
-    {{if cv}}
-    <div class="card">
-      <h2>角色配音</h2>
-      <div class="rich cv">{{@ cv}}</div>
-    </div>
-    {{/if}}
-    {{if dish}}
-    <div class="card">
-      <h2>特殊料理</h2>
-      <div class="dish">
-        <div class="tile">{{if dish.img}}<img src="{{dish.img}}" referrerpolicy="no-referrer">{{/if}}</div>
-        <div class="dish-lines">
-          <p class="dish-name">{{dish.name}}</p>
-          {{each dish.lines l}}<p>{{l}}</p>{{/each}}
+  <div class="head">
+    <div class="head-in">
+      <div class="head-l">
+        <div class="head-name">
+          <h1>{{name}}</h1>
         </div>
+        {{if title}}<div class="head-sub">{{title}}</div>{{/if}}
+      </div>
+      <div class="head-r">
+        {{if stars.length}}
+        <div class="stars">
+          {{each stars}}<svg viewBox="-16 -16 32 32"><path d="M0 -14 L4.1 -5.6 L13.3 -4.3 L6.7 2.1 L8.2 11.3 L0 7 L-8.2 11.3 L-6.7 2.1 L-13.3 -4.3 L-4.1 -5.6Z" fill="url(#gold)" stroke="#F4B21A" stroke-width="2" stroke-linejoin="round"/></svg>{{/each}}
+        </div>
+        {{/if}}
+        <span class="head-brand">观测枢 · 角色图鉴</span>
       </div>
     </div>
-    {{/if}}
   </div>
-  {{/if}}
+  <div class="rule"><i></i><b></b><i></i></div>
 
-  {{if namecard}}<img class="namecard" src="{{namecard}}" referrerpolicy="no-referrer">{{/if}}
+  <div class="body">
+    {{if cvList.length}}
+    <div class="cv-row">
+      {{each cvList c}}<span class="cv-item"><span class="cv-lang">{{c.lang}}</span><span class="cv-name">{{c.name}}</span></span>{{/each}}
+    </div>
+    {{/if}}
+    {{if intro}}<div class="intro">{{intro}}</div>{{/if}}
+
+    <!-- 立绘（不裁切）+ 右侧资料/名片 -->
+    <div class="hero">
+      <div class="art">
+        {{if image}}<img class="art-img" src="{{image}}" referrerpolicy="no-referrer">{{else}}<div class="art-empty">未获取到立绘</div>{{/if}}
+      </div>
+      <div class="side">
+        <div class="kv-grid">
+          {{if birthday}}<div class="kv-pill"><span class="kv-k">生日</span><span class="kv-v">{{birthday}}</span></div>{{/if}}
+          {{if weaponType}}<div class="kv-pill"><span class="kv-k">职业</span><span class="kv-v">{{element ? element + ' ' : ''}}{{weaponType}}</span></div>{{/if}}
+          {{if affiliation}}<div class="kv-pill"><span class="kv-k">所属</span><span class="kv-v">{{affiliation}}</span></div>{{/if}}
+          {{if constellationName}}<div class="kv-pill"><span class="kv-k">命座</span><span class="kv-v">{{constellationName}}</span></div>{{/if}}
+        </div>
+        {{if namecard}}
+        <div class="namecard-box">
+          <img src="{{namecard}}" referrerpolicy="no-referrer">
+          <span class="namecard-tag">名片纹饰</span>
+        </div>
+        {{/if}}
+
+        <!-- 属性放右栏，和立绘并排，减少空白 -->
+        {{if attrs.rows.length}}
+        <div class="block">
+          <div class="sec"><span class="sec-t">角色属性</span><i class="sec-line"></i><span class="sec-note">Lv.{{attrs.lv}} 基础</span></div>
+          <div class="attr-row">
+            {{each attrs.rows a}}
+            <div class="attr-cell{{if a.grow}} grow{{/if}}"><span class="attr-k">{{a.k}}</span><span class="attr-v">{{a.v}}</span></div>
+            {{/each}}
+          </div>
+        </div>
+        {{/if}}
+
+        <!-- 命座也放右栏，紧接属性下面 -->
+        {{if constellations.length}}
+        <div class="block">
+          <div class="sec"><span class="sec-t">命之座</span><i class="sec-line"></i>{{if constellationName}}<span class="sec-note">{{constellationName}}</span>{{/if}}</div>
+          <div class="cons-bar">
+            {{each constellations c}}
+            <div class="cons-cell">
+              <div class="cons-ic{{if c.localIcon}} local{{/if}}">
+                {{if c.icon}}<img src="{{c.icon}}" referrerpolicy="no-referrer">{{/if}}
+                <span class="cons-no">{{c.level}}</span>
+              </div>
+            </div>
+            {{/each}}
+          </div>
+          <!-- 命座名是整句诗，图标下放不下（会被截断），统一列在底部：编号 + 全名 -->
+          <ul class="cons-legend">
+            {{each constellations c}}
+            <li><b>{{c.level}}</b><span>{{c.plainName || c.name}}</span></li>
+            {{/each}}
+          </ul>
+        </div>
+        {{/if}}
+
+        <!-- 素材 + 料理：竖排在右栏底部，把立绘剩下的高度补上 -->
+        {{if keyMaterials.length}}
+        <div class="block{{if !dish}} grow{{/if}}">
+          <div class="sec"><span class="sec-t">关联素材</span><i class="sec-line"></i></div>
+          <div class="mat-bar">
+            {{each keyMaterials m}}
+            <div class="mat-cell">
+              <div class="mat-c{{if m.local}} soft{{/if}}">{{if m.img}}<img src="{{m.img}}" referrerpolicy="no-referrer">{{/if}}</div>
+              <span class="mat-k">{{m.label}}</span>
+              <span class="mat-n">{{m.name}}</span>
+            </div>
+            {{/each}}
+          </div>
+        </div>
+        {{/if}}
+        {{if dish}}
+        <div class="block">
+          <div class="sec"><span class="sec-t">特殊料理</span><i class="sec-line"></i></div>
+          <div class="dish">
+            <div class="dish-ic"{{if dishBg}} style="background: {{dishBg}}"{{/if}}>{{if dish.img}}<img src="{{dish.img}}" referrerpolicy="no-referrer">{{/if}}</div>
+            <div class="dish-body">
+              <div class="dish-nm">{{dish.name}}</div>
+              {{each dish.lines l}}<div class="dish-ln">{{l}}</div>{{/each}}
+            </div>
+          </div>
+        </div>
+        {{/if}}
+      </div>
+    </div>
   {{/if}}
 
   {{if page === 'talents'}}
-  <div class="title-row">
-    <h1 class="title">「{{name}}」<small>天赋</small></h1>
-    <span class="brand">观测枢</span>
-  </div>
-  {{each talents t}}
-  <div class="card skill">
-    <div class="skill-head">
-      <div class="skill-icon full">{{if t.icon}}<img src="{{t.icon}}" referrerpolicy="no-referrer">{{/if}}</div>
-      <span class="skill-name">{{t.name}}</span>
-      {{if t.tag}}<span class="skill-tag">{{t.tag}}</span>{{/if}}
-    </div>
-    {{if t.desc}}<div class="skill-desc rich">{{@ t.desc}}</div>{{/if}}
-    {{if t.table}}
-    <table class="scale">
-      <thead><tr><th></th>{{each t.table.cols c}}<th>{{c}}</th>{{/each}}</tr></thead>
-      <tbody>
-        {{each t.table.rows r}}<tr><th>{{r.key}}</th>{{each r.values v}}<td>{{v}}</td>{{/each}}</tr>{{/each}}
-      </tbody>
-    </table>
-    {{/if}}
-  </div>
-  {{/each}}
-  {{/if}}
-
-  {{if page === 'cons'}}
-  <div class="title-row">
-    <h1 class="title">「{{name}}」<small>命之座</small></h1>
-    <span class="brand">观测枢</span>
-  </div>
-  {{if constellations.length}}
-  <div class="card">
-    {{if constellationName}}<p class="sub-title">{{constellationName}}</p>{{/if}}
-    <div class="cons-list">
-      {{each constellations c}}
-      <div class="cons-item">
-        <div class="skill-head">
-          <div class="skill-icon{{if !c.localIcon}} full{{/if}}">{{if c.icon}}<img src="{{c.icon}}" referrerpolicy="no-referrer">{{/if}}</div>
-          <span class="skill-name">{{c.name}}</span>
-          <span class="lv">{{c.level}} 命</span>
-        </div>
-        {{if c.desc}}<div class="skill-desc rich">{{@ c.desc}}</div>{{/if}}
+  <div class="head">
+    <div class="head-in">
+      <div class="head-l">
+        <div class="head-name"><h1>战斗天赋</h1><span class="head-no">{{name}}</span></div>
+        <div class="head-sub">普通攻击 / 元素战技 / 元素爆发</div>
       </div>
-      {{/each}}
+      <div class="head-r"><span class="head-brand">观测枢 · 角色图鉴</span></div>
     </div>
+  </div>
+  <div class="rule"><i></i><b></b><i></i></div>
+  <div class="body">
+    {{each talents t}}
+    <div class="skill">
+      <div class="skill-head">
+        <div class="skill-icon">{{if t.icon}}<img src="{{t.icon}}" referrerpolicy="no-referrer">{{/if}}</div>
+        <span class="skill-name">{{t.name}}</span>
+        {{if t.tag}}<span class="skill-tag">{{t.tag}}</span>{{/if}}
+      </div>
+      {{if t.desc}}<div class="skill-desc">{{@ t.desc}}</div>{{/if}}
+      {{if t.table}}
+      <table class="scale">
+        <thead><tr><th></th>{{each t.table.cols c}}<th>{{c}}</th>{{/each}}</tr></thead>
+        <tbody>
+          {{each t.table.rows r}}<tr><th>{{r.key}}</th>{{each r.values v}}<td>{{v}}</td>{{/each}}</tr>{{/each}}
+        </tbody>
+      </table>
+      {{/if}}
+    </div>
+    {{/each}}
   </div>
   {{/if}}
 
-  {{if recommendWeapons.length || recommendArtifacts.length}}
-  <div class="card">
-    <h2>推荐装备</h2>
-    <p class="note">观测枢编辑推荐，仅供参考</p>
-    {{if recommendWeapons.length}}
-    <div class="icons">
-      {{each recommendWeapons w}}
-      <div class="icon-cell">
-        <div class="tile">{{if w.img}}<img src="{{w.img}}" referrerpolicy="no-referrer">{{/if}}</div>
-        <span class="icon-name">{{w.name}}</span>
+  {{if page === 'passive'}}
+  <div class="head">
+    <div class="head-in">
+      <div class="head-l">
+        <div class="head-name"><h1>固有天赋</h1><span class="head-no">{{name}}</span></div>
+        <div class="head-sub">突破天赋 / 固有天赋</div>
       </div>
-      {{/each}}
+      <div class="head-r"><span class="head-brand">观测枢 · 角色图鉴</span></div>
     </div>
-    {{/if}}
-    {{if recommendArtifacts.length}}
-    <div class="icons" style="margin-top: 16px">
-      {{each recommendArtifacts a}}
-      <div class="icon-cell">
-        <div class="tile">{{if a.img}}<img src="{{a.img}}" referrerpolicy="no-referrer">{{/if}}</div>
-        <span class="icon-name">{{a.name}}</span>
-      </div>
-      {{/each}}
-    </div>
-    {{/if}}
   </div>
-  {{/if}}
+  <div class="rule"><i></i><b></b><i></i></div>
+  <div class="body">
+    {{each passiveTalents t}}
+    <div class="skill">
+      <div class="skill-head">
+        <div class="skill-icon">{{if t.icon}}<img src="{{t.icon}}" referrerpolicy="no-referrer">{{/if}}</div>
+        <span class="skill-name">{{t.name}}</span>
+        {{if t.tag}}<span class="skill-tag">{{t.tag}}</span>{{/if}}
+      </div>
+      {{if t.desc}}<div class="skill-desc">{{@ t.desc}}</div>{{/if}}
+    </div>
+    {{/each}}
+  </div>
   {{/if}}
 
   <footer class="foot">
@@ -320,32 +430,9 @@
 
 <script>
 (function () {
-  var cfg = {{@ pageCfg}};
-  document.querySelectorAll('img').forEach(function (img) {
-    var src = (img.getAttribute('src') || '').trim();
-    if (/^file:/i.test(src)) return;
-    if (src.indexOf('//') === 0) src = 'https:' + src;
-    if (!/^https?:\/\//i.test(src)) { img.remove(); return; }
-    if (cfg.imgProcess && src.indexOf('x-oss-process') < 0 && !/\.gif($|\?)/i.test(src)) {
-      try {
-        if ((cfg.imgHosts || []).indexOf(new URL(src).hostname) >= 0) {
-          src += (src.indexOf('?') < 0 ? '?' : '&') + 'x-oss-process=' + cfg.imgProcess;
-        }
-      } catch (e) {}
-    }
-    img.setAttribute('referrerpolicy', 'no-referrer');
-    img.addEventListener('error', function () {
-      var art = img.classList.contains('art-img') && img.parentNode;
-      img.remove();
-      if (art && !art.querySelector('img')) {
-        art.classList.add('fixed');
-        var ph = document.createElement('div');
-        ph.className = 'art-empty';
-        ph.textContent = '未获取到图片';
-        art.appendChild(ph);
-      }
-    });
-    img.setAttribute('src', src);
+  // 天赋说明超过 120 字分两栏
+  document.querySelectorAll('.skill-desc').forEach(function (el) {
+    if ((el.textContent || '').replace(/\s+/g, '').length >= 120) el.classList.add('long');
   });
 })();
 </script>
