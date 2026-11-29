@@ -19,7 +19,8 @@ const STATIC = 'https://static.nanoka.cc/gi'
 /** 站点 JS 里内嵌的成长曲线：{ level, curveInfos: [{ type, arith, value }] }。这里只保留用得到的几项 */
 let growTable = null
 /** 怪物名（中/英/日/韩）→ variantId，用来从观测枢的名字反查 nanoka 的 id */
-let nameIndex = null
+const nameIndexes = new Map()
+const nameIndexJobs = new Map()
 
 const cacheDir = () => path.join(pluginRoot, 'data', 'nanoka')
 
@@ -82,26 +83,42 @@ function compareVer (a, b) {
 
 /** 名称索引：名称 → nanoka variantId（取基础形态，通常是 xxx01） */
 async function loadNameIndex () {
-  if (nameIndex) return nameIndex
-  const file = path.join(cacheDir(), 'names.json')
-  const cached = readJsonCache(file, 24 * 3600)
-  if (cached) { nameIndex = cached; return nameIndex }
   const ver = await currentVersion()
-  // 名称表在根目录（带 zh/en/ja/ko 字段），详情才按语言分目录
-  const all = await getJson(`${STATIC}/${ver}/monster.json`, 60000)
-  const idx = {}
-  // 先按「主 id 最小」的原则收集，保证同名的多个形态取基础那个
-  for (const [id, v] of Object.entries(all || {})) {
-    if (!v) continue
-    for (const name of [v.zh, v.en, v.ja, v.ko]) {
-      const key = String(name || '').trim()
-      if (!key) continue
-      if (!idx[key] || Number(id) < Number(idx[key])) idx[key] = id
+  if (nameIndexes.has(ver)) return nameIndexes.get(ver)
+  if (nameIndexJobs.has(ver)) return nameIndexJobs.get(ver)
+
+  const file = path.join(cacheDir(), 'names.json')
+  const job = (async () => {
+    const cached = readJsonCache(file, 24 * 3600)
+    if (cached?.version === ver && cached.index && typeof cached.index === 'object') {
+      nameIndexes.set(ver, cached.index)
+      return cached.index
     }
+
+    // 名称表在根目录（带 zh/en/ja/ko 字段），详情才按语言分目录。
+    // 文件缓存记录所属版本，旧版未标记版本的 names.json 会在这里自动重建。
+    const all = await getJson(`${STATIC}/${ver}/monster.json`, 60000)
+    const idx = {}
+    // 先按「主 id 最小」的原则收集，保证同名的多个形态取基础那个。
+    for (const [id, v] of Object.entries(all || {})) {
+      if (!v) continue
+      for (const name of [v.zh, v.en, v.ja, v.ko]) {
+        const key = String(name || '').trim()
+        if (!key) continue
+        if (!idx[key] || Number(id) < Number(idx[key])) idx[key] = id
+      }
+    }
+    nameIndexes.set(ver, idx)
+    writeJsonCache(file, { version: ver, index: idx })
+    return idx
+  })()
+
+  nameIndexJobs.set(ver, job)
+  try {
+    return await job
+  } finally {
+    if (nameIndexJobs.get(ver) === job) nameIndexJobs.delete(ver)
   }
-  nameIndex = idx
-  writeJsonCache(file, idx)
-  return idx
 }
 
 /**

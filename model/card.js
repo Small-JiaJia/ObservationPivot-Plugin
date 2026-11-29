@@ -587,8 +587,8 @@ const SET_NAMES = { 1: '一件套', 2: '两件套', 4: '四件套' }
  */
 function artifactBottom (pieces) {
   if (!pieces.length) return ''
-  const cells = pieces.map(p => `<div class="piece"><div class="piece-art">${p.img ? `<img src="${esc(p.img)}" referrerpolicy="no-referrer">` : ''}</div><div class="piece-name">${esc(p.name)}</div><div class="piece-slot">${esc(p.slot)}</div></div>`).join('')
-  return `<div class="card block pieces-area"><div class="pieces">${cells}</div></div>`
+  const cells = pieces.map(p => `<div class="piece"><div class="piece-slot">${esc(p.slot)}</div><div class="piece-art">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.name)}" referrerpolicy="no-referrer">` : ''}</div><div class="piece-name">${esc(p.name)}</div></div>`).join('')
+  return `<div class="card block pieces-area"><h2>部位一览</h2><div class="pieces">${cells}</div></div>`
 }
 
 function artifact (entry, content, { pieceArt, matIcon } = {}) {
@@ -630,7 +630,8 @@ function artifact (entry, content, { pieceArt, matIcon } = {}) {
     art: null,
     chips: [],
     left: '',
-    right: rowsBlock('套装效果', sets, 'grow'),
+    right: rowsBlock('套装效果', sets, 'artifact-effects'),
+    hasArtifactEffects: sets.length > 0,
     // 部件放进 bottom：模板和竖版分页都按这一块整体排
     isArtifact: true,
     bottom: artifactBottom(pieces),

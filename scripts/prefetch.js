@@ -6,13 +6,18 @@
  *   node scripts/prefetch.js 敌人 --force      # 忽略 TTL，全部重抓
  *   node scripts/prefetch.js all --force      # 全部 4715 条（很久，仅首次或大版本更新后跑）
  *
- * 抓完就完全走本地缓存，接口挂了也能照常出图。
+ * 预抓的详情在缓存有效期内本地命中，接口请求失败时也可用旧缓存出图。
  * 中途可以随时 Ctrl+C，已抓的都在磁盘上，下次续跑会自动跳过新鲜的（不加 --force 即可）。
  */
 
 import process from 'node:process'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import moment from 'moment'
-import { ObcSource } from '../model/obc.js'
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url))
+const pluginRoot = path.resolve(scriptDir, '..')
+process.chdir(path.resolve(pluginRoot, '..', '..'))
 
 const args = process.argv.slice(2)
 const force = args.includes('--force')
@@ -27,6 +32,7 @@ global.logger = global.logger || {
   mark: () => {}
 }
 
+const { ObcSource } = await import('../model/obc.js')
 const source = new ObcSource('gs')
 
 async function main () {

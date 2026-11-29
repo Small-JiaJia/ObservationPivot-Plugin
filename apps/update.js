@@ -42,7 +42,6 @@ export class Update extends plugin {
       const oldHead = await this.head()
       await this.reply(`正在${force ? '强制' : ''}更新观测枢图鉴…`)
 
-      const dirty = force && !!(await git('status', '--porcelain', '--untracked-files=no')).stdout
       const ret = force ? await this.forceSync() : await git('pull', '--ff-only')
       if (ret.error) {
         const detail = ret.stderr || ret.error.message
@@ -55,12 +54,7 @@ export class Update extends plugin {
       const newHead = await this.head()
       const time = (await git('log', '-1', '--date=format:%Y-%m-%d %H:%M', '--pretty=%cd')).stdout || '未知'
       if (oldHead === newHead) {
-        if (!dirty) {
-          await this.reply(`观测枢图鉴已是最新版本\n最后更新：${time}`)
-          return true
-        }
-        await this.reply(`已丢弃本地改动，恢复为最新版本\n最后更新：${time}`)
-        await this.restart()
+        await this.reply(`观测枢图鉴已是最新版本\n最后更新：${time}`)
         return true
       }
 
@@ -82,6 +76,15 @@ export class Update extends plugin {
   async forceSync () {
     let ret = await git('fetch', '--all')
     if (ret.error) return ret
+    const status = await git('status', '--porcelain')
+    if (status.error) return status
+    if (status.stdout) {
+      return {
+        error: new Error('插件目录存在未提交的本地改动，为避免覆盖，已取消强制更新。请先提交或备份改动后重试。'),
+        stdout: '',
+        stderr: ''
+      }
+    }
     if (!(await git('rev-parse', '--symbolic-full-name', '@{u}')).error) return git('reset', '--hard', '@{u}')
 
     let remoteHead = await git('rev-parse', '--abbrev-ref', 'origin/HEAD')

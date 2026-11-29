@@ -280,7 +280,7 @@ export class ObcGenshin extends plugin {
       { reg: '^[#/](原神)?图鉴\\s*\\S.*$', fnc: 'queryPrefix' },
       { reg: '^[#/]?.+图鉴$', fnc: 'querySuffix' }
     ]
-    if (cfg.bareMatch) rule.push({ reg: '^[#/]?[^#/\\s]{1,20}$', fnc: 'queryBare' })
+    rule.push({ reg: '^[#/]?[^#/\\s]{1,20}$', fnc: 'queryBare' })
     super({
       name: '观测枢图鉴·原神',
       dsc: '实时拉取米游社观测枢数据渲染图鉴',
@@ -326,6 +326,7 @@ export class ObcGenshin extends plugin {
   async queryBare () {
     // e.msg 不是字符串时（比如纯图片/卡片消息），正则 test() 会把它当成字符串 "undefined"/"null" 误匹配上这条兜底规则
     if (typeof this.e.msg !== 'string') return false
+    if (!getConfig().bareMatch) return false
     return this.query(this.e.msg.replace(/^[#/]/, ''), { bare: true, plain: !/^[#/]/.test(this.e.msg) })
   }
 

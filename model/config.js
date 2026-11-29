@@ -4,15 +4,21 @@ import { fileURLToPath } from 'node:url'
 import YAML from 'yaml'
 
 export const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-export const pluginName = path.basename(pluginRoot)
+// 运行标识和数据目录固定为发行名，旧插件文件夹在迁移期间也能使用新标识。
+export const pluginName = 'ObservationPivot-Plugin'
 export const dataRoot = path.join(process.cwd(), 'data', pluginName)
 
-/** 插件文件夹改名后，把旧数据目录 data/obc-plugin 挪到新名字下，缓存和特色料理索引不用重建 */
-const LEGACY_DATA = path.join(process.cwd(), 'data', 'obc-plugin')
-if (dataRoot !== LEGACY_DATA && !fs.existsSync(dataRoot) && fs.existsSync(LEGACY_DATA)) {
-  try {
-    fs.renameSync(LEGACY_DATA, dataRoot)
-  } catch {}
+/** 插件文件夹改名后，迁移旧版缓存目录，避免重建详情与图片缓存 */
+const LEGACY_DATA_DIRS = ['Tomato-Plugin', 'obc-plugin']
+if (!fs.existsSync(dataRoot)) {
+  for (const name of LEGACY_DATA_DIRS) {
+    const legacyData = path.join(process.cwd(), 'data', name)
+    if (legacyData === dataRoot || !fs.existsSync(legacyData)) continue
+    try {
+      fs.renameSync(legacyData, dataRoot)
+      break
+    } catch {}
+  }
 }
 
 const DEFAULT_FILE = path.join(pluginRoot, 'config', 'default.yaml')

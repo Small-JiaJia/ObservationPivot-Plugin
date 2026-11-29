@@ -660,11 +660,12 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
       time: '',
       entryId: entry.id
     }
-    // 一张长图在手机上缩下来字太小，拆成几张窄图：概览 / 天赋 / 命之座+推荐装备，没内容的页不出
+    // 一张长图在手机上缩下来字太小，拆成概览、战斗天赋、固有天赋几张窄图，没内容的页不出
     // 天赋页原本 6 个技能挤一页，3 张数值表把高度撑到 5000+，手机上缩得看不清；
-    // 拆成「战斗天赋」（带数值表的普通攻击/战技/爆发）和「被动天赋」（突破/固有）两页
-    view.activeTalents = view.talents.filter(t => t.table)
-    view.passiveTalents = view.talents.filter(t => !t.table)
+    // 战斗天赋按倍率表或标签识别，兼容旧接口没有倍率表的普通攻击/战技/爆发
+    const isCombatTalent = t => t.table || /普通攻击|元素战技|元素爆发/.test(t.tag || '')
+    view.activeTalents = view.talents.filter(isCombatTalent)
+    view.passiveTalents = view.talents.filter(t => !isCombatTalent(t))
     view.pages = [
       'overview',
       view.activeTalents.length && 'talents',

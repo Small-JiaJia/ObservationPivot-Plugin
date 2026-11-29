@@ -130,135 +130,94 @@
 
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--sky); }
-  body { font-family: var(--sans); color: var(--ink); font-size: 20px; line-height: 1.75; }
+  body { font-family: var(--sans); color: var(--ink); font-size: 18px; line-height: 1.65; }
 
   #container {
-    position: relative; display: flex; flex-direction: column;
-    width: {{width}}px; height: {{height}}px; padding: 26px 38px 10px; overflow: hidden;
-    background: var(--bg);
+    position: relative; display: flex; flex-direction: column; gap: 16px;
+    width: {{width}}px; min-height: {{height}}px; height: auto; padding: 26px 38px 18px;
+    background: var(--bg); overflow: visible;
   }
-  /* 极淡的纹理，浅底上只做手感 */
-  #container::before {
-    content: ""; position: absolute; inset: 0; pointer-events: none;
-    background: var(--grain);
-  }
+  #container::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--grain); }
 
-  /* 外框：边框粗细/角线长度都跟着主题走 */
-  .frame { position: absolute; inset: 12px; border: var(--frame-bd); border-radius: 14px; pointer-events: none;
-    box-shadow: var(--frame-shadow); }
+  .frame { position: absolute; inset: 12px; border: var(--frame-bd); border-radius: 14px; pointer-events: none; box-shadow: var(--frame-shadow); }
   .frame::before, .frame::after { content: ""; position: absolute; width: var(--corner-size); height: var(--corner-size); border: var(--corner-bd); }
   .frame::before { left: -1px; top: -1px; border-right: 0; border-bottom: 0; border-top-left-radius: 14px; }
   .frame::after { right: -1px; bottom: -1px; border-left: 0; border-top: 0; border-bottom-right-radius: 14px; }
 
-  .main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 452px 1fr; gap: 30px; }
-  .left { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
-  .right { display: flex; flex-direction: column; gap: 14px; min-width: 0; min-height: 0; }
-  /* 推荐角色去掉后，右栏只剩「标题+属性+材料」三块，比左侧技能描述矮。
-     材料框吃掉剩余高度，材料格靠上紧凑排，空白留在框内底部 —— 
-     比把三块拉开（space-between）更自然 */
-  .right > .block.grow { flex: 1 1 auto; display: flex; flex-direction: column; }
-  .right > .block.grow > .grid { flex: 0 0 auto; align-content: start; }
+  .head { position: relative; display: flex; flex-direction: column; gap: 5px; }
+  .crumb { display: flex; align-items: center; gap: 12px; }
+  .type { flex: none; display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px;
+    border: 1px solid var(--type-bd); border-radius: 13px; background: var(--type-bg); font-size: 12px;
+    letter-spacing: 2px; color: var(--blue-deep); text-indent: 2px; box-shadow: var(--type-shadow); }
+  .crumb .line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--panel-top), transparent); }
+  .brand { flex: none; font-size: 11px; letter-spacing: 2px; color: var(--brand-c); }
+  .identity { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px 22px; }
+  .title { margin: 0; font-family: "HYWH", var(--sans); font-size: 44px; font-weight: 400; line-height: 1.15;
+    letter-spacing: 1px; color: var(--title-c); text-shadow: var(--title-shadow); }
+  .stars { display: flex; align-items: center; gap: 3px; }
+  .stars svg { width: 24px; height: 24px; filter: drop-shadow(0 1px 2px rgba(190, 130, 20, .28)); }
+  .flavor { margin: 0; font-size: 14px; line-height: 1.55; color: var(--flavor-c); text-shadow: var(--flavor-shadow); }
 
-  /* ── 左侧立绘 ───────────────────────────── */
-  .art { position: relative; flex: 1 1 0; min-height: 300px; }
+  .main { position: relative; flex: none; display: grid; grid-template-columns: minmax(310px, 36%) minmax(0, 1fr); align-items: stretch; gap: 24px; }
+  .art { position: relative; min-height: 390px; overflow: hidden; border-radius: 14px; }
   .art svg.deco { position: absolute; inset: 0; width: 100%; height: 100%; }
-  /* 两套图案都在页面里，按主题切换，切主题时布局不会跳 */
   .deco-azure { display: none; }
   html[data-skin="azure"] .deco-parchment { display: none; }
   html[data-skin="azure"] .deco-azure { display: block; }
-
-  .art-img {
-    position: absolute; left: 50%; top: 50%; width: 62%; height: 62%;
-    transform: translate(-50%, -50%); object-fit: contain;
-    filter: var(--art-shadow);
-  }
-  .art-img.local { width: 92%; height: 96%; }
-  /* 剑/长柄/弓的立绘本身细长，等比 contain 后显得小，单独放大 */
+  .art-img { position: absolute; left: 50%; top: 50%; width: 68%; height: 72%; max-height: 460px;
+    transform: translate(-50%, -50%); object-fit: contain; filter: var(--art-shadow); }
+  .art-img.local { width: 92%; height: 94%; }
   .art-img.local.sword, .art-img.local.polearm, .art-img.local.bow { width: 96%; height: 97%; }
 
-  /* ── 面板通用 ───────────────────────────── */
-  .panel {
-    position: relative;
-    background: var(--panel-bg);
-    border: 1px solid var(--panel-bd); border-radius: 11px;
-    box-shadow: var(--panel-shadow);
-  }
+  .right { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .panel { position: relative; background: var(--panel-bg); border: 1px solid var(--panel-bd); border-radius: 11px; box-shadow: var(--panel-shadow); }
   .panel::before { content: ""; position: absolute; left: 14px; right: 14px; top: -1px; height: 2px; border-radius: 2px;
     background: linear-gradient(90deg, transparent, var(--panel-top), transparent); }
-
   .sec-head { display: flex; align-items: center; gap: 10px; }
   .sec-head .dm { width: 8px; height: 8px; flex: none; background: var(--blue); transform: rotate(45deg); border-radius: 1px;
     box-shadow: 0 0 0 3px var(--dm-glow); }
-  .sec-head h2 { margin: 0; font-family: "HYWH", var(--sans); font-size: 18px; font-weight: 400; letter-spacing: 1px; color: var(--blue-deep); }
+  .sec-head h2 { margin: 0; font-family: "HYWH", var(--sans); font-size: 17px; font-weight: 400; letter-spacing: .8px; color: var(--blue-deep); }
   .sec-head .line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--panel-top), transparent); }
-  .sec-head .note { flex: none; font-size: 13px; letter-spacing: .5px; color: var(--note-c); }
+  .sec-head .note { flex: none; font-size: 12px; letter-spacing: .3px; color: var(--note-c); }
 
-  /* ── 技能描述 ───────────────────────────── */
-  .skill { flex: 0 1 auto; min-height: 0; overflow: hidden; padding: 15px 22px 16px; }
+  .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .stat { min-width: 0; padding: 8px 14px 9px; background: var(--stats-bg); border: 1px solid var(--stats-bd); border-radius: 8px; }
+  .stat-k { display: block; font-size: 12px; line-height: 1.4; letter-spacing: .8px; color: var(--ink-3); }
+  .stat-v { display: block; margin-top: 2px; font-size: 20px; font-weight: 700; line-height: 1.3; color: var(--blue-deep); overflow-wrap: anywhere; }
+  .stat.wide { grid-column: 1 / -1; }
+  .stat.wide .stat-v { font-size: 15px; font-weight: 500; color: var(--ink); }
+
+  .skill { padding: 15px 22px 16px; }
   .skill .sec-head h2 { font-size: 20px; letter-spacing: 1px; }
   .skill-body { margin-top: 9px; font-size: 20px; line-height: 1.78; color: var(--ink-2); overflow-wrap: anywhere; }
   .skill-body p { margin: 0; }
+  .skill-body p + p { margin-top: 8px; }
   .skill-body .hl { color: var(--hl); font-weight: 700; }
 
-  /* ── 右侧标题 ───────────────────────────── */
-  .crumb { display: flex; align-items: center; gap: 12px; }
-  .type { flex: none; display: inline-flex; align-items: center; height: 26px; padding: 0 12px;
-    border: 1px solid var(--type-bd); border-radius: 13px; background: var(--type-bg);
-    font-size: 13px; letter-spacing: 3px; color: var(--blue-deep); text-indent: 3px;
-    box-shadow: var(--type-shadow); }
-  .crumb .line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--panel-top), transparent); }
-  .brand { flex: none; font-size: 12px; letter-spacing: 3px; color: var(--brand-c); }
-
-  .name-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
-  .title { margin: 0; font-family: "HYWH", var(--sans); font-size: 50px; font-weight: 400; line-height: 1.16; letter-spacing: 1px;
-    color: var(--title-c); text-shadow: var(--title-shadow); }
-
-  /* ── 星级 + 风味文案 ─────────────────────── */
-  .sub { display: flex; align-items: center; gap: 18px; min-height: 0; }
-  .stars { flex: none; display: flex; gap: 3px; }
-  .stars svg { width: 30px; height: 30px; filter: drop-shadow(0 1px 2px rgba(190, 130, 20, .28)); }
-  .flavor { flex: 1; min-width: 0; margin: 0; font-size: 16px; line-height: 1.66; color: var(--flavor-c); text-shadow: var(--flavor-shadow); }
-
-  /* ── 属性条 ─────────────────────────────── */
-  .stats { display: flex; align-items: stretch; background: var(--stats-bg); border: 1px solid var(--stats-bd);
-    border-radius: 9px; overflow: hidden; }
-  .stat { position: relative; flex: 1 1 0; min-width: 0; padding: 8px 20px 10px; }
-  .stat + .stat::before { content: ""; position: absolute; left: 0; top: 11px; bottom: 11px; width: 1px;
-    background: linear-gradient(180deg, transparent, var(--line-2), transparent); }
-  .stat-k { display: block; font-size: 13.5px; line-height: 1.45; letter-spacing: 1px; color: var(--ink-3); }
-  .stat-v { display: block; margin-top: 1px; font-size: 22px; font-weight: 700; line-height: 1.32; letter-spacing: .5px;
-    color: var(--blue-deep); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .stat.wide .stat-v { font-size: 18px; font-weight: 500; color: var(--ink); white-space: normal; }
-
-  /* ── 材料 ─────────────────────── */
-  .block { padding: 13px 22px 15px; }
-  .grid { display: grid; grid-template-columns: repeat(6, 1fr); justify-items: center; row-gap: 14px; margin-top: 13px; }
-  /* 材料框是右栏最后一块时撑满剩余高度，材料格跟着放大把空间用掉，
-     而不是留一堆空白。上限 116px，别大到显得笨重 */
-  /* 材料格列数由 Node 侧按数量算好（matCols）：12 个走 4 列×3 行，
-     正好把框高铺满；数量不是 12 时挑一个能整除的列数，别留半排空格 */
-  .right > .block.grow > .grid { flex: 1 1 auto; grid-template-columns: repeat(var(--mat-cols, 6), 1fr); align-content: center; row-gap: 18px; }
-  .right > .block.grow .tile { width: 100%; max-width: 116px; height: auto; aspect-ratio: 1 / 1; }
-
-  /* 原神物品格：品质渐变底 + 内暗角 + 细白边 */
-  .tile { position: relative; width: 82px; height: 82px; border-radius: 9px; overflow: hidden;
-    border: 1px solid var(--tile-bd);
+  .materials-panel { padding: 13px 18px 14px; }
+  .materials-grid { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 12px 1.25%; margin-top: 12px; }
+  .mat-item { flex: 0 0 15.5%; max-width: 176px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .tile { position: relative; width: 76px; height: 76px; border-radius: 9px; overflow: hidden; border: 1px solid var(--tile-bd);
     box-shadow: inset 0 -12px 18px rgba(0, 0, 0, .26), inset 0 1px 0 rgba(255, 255, 255, .28), var(--tile-shadow); }
   .tile img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; display: block; }
   .tile.r1 { background: var(--r1); } .tile.r2 { background: var(--r2); } .tile.r3 { background: var(--r3); }
   .tile.r4 { background: var(--r4); } .tile.r5 { background: var(--r5); }
-  /* 数量：右下角半透明深色小块 */
-  .tile .num { position: absolute; z-index: 2; right: 0; bottom: 0; padding: 0 5px; min-width: 20px;
-    background: var(--num-bg);
+  .tile .num { position: absolute; z-index: 2; right: 0; bottom: 0; padding: 0 5px; min-width: 20px; background: var(--num-bg);
     border-top-left-radius: 8px; border-top: 1px solid rgba(255, 255, 255, .30); border-left: 1px solid rgba(255, 255, 255, .30);
-    font-size: 12px; font-weight: 600; line-height: 17px; color: #FFFFFF; text-align: center; }
+    font-size: 11px; font-weight: 600; line-height: 16px; color: #FFFFFF; text-align: center; }
+  .mat-name { width: 100%; font-size: 12px; line-height: 1.35; text-align: center; color: var(--ink-2);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 
-
-  /* ── 页脚 ───────────────────────────────── */
-  .foot { position: relative; flex: none; margin-top: 11px; padding-top: 8px; display: flex; align-items: center; gap: 10px;
-    font-size: 12px; letter-spacing: .4px; color: var(--foot-c); }
+  .foot { position: relative; flex: none; display: flex; align-items: center; gap: 10px; padding-top: 6px;
+    font-size: 11px; letter-spacing: .3px; color: var(--foot-c); }
   .foot .dm { width: 5px; height: 5px; background: var(--foot-dm); transform: rotate(45deg); flex: none; border-radius: 1px; }
   .foot .line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--panel-top), transparent); }
+
+  @media (max-width: 900px) {
+    #container { padding: 22px 28px 16px; }
+    .main { grid-template-columns: minmax(250px, 34%) minmax(0, 1fr); gap: 18px; }
+    .mat-item { flex-basis: 15%; }
+  }
 </style>
 </head>
 <body style="{{bodyStyle}}">
@@ -316,9 +275,25 @@
     </defs>
   </svg>
 
+  <header class="head">
+    <div class="crumb">
+      {{if type}}<span class="type">{{type}}</span>{{/if}}
+      <span class="line"></span>
+      <span class="brand">观测枢</span>
+    </div>
+    <div class="identity">
+      <h1 class="title">{{name}}</h1>
+      {{if stars.length}}
+      <div class="stars" aria-label="{{stars.length}} 星">
+        {{each stars}}<svg viewBox="-16 -16 32 32" aria-hidden="true"><path d="M0 -13.6 L4 -5.4 L13 -4.2 L6.6 2 L8 11 L0 6.8 L-8 11 L-6.6 2 L-13 -4.2 L-4 -5.4Z" fill="url(#gold)" stroke="rgba(255,248,224,.9)" stroke-width="1.2" stroke-linejoin="round"/></svg>{{/each}}
+      </div>
+      {{/if}}
+    </div>
+    {{if flavor}}<p class="flavor">{{flavor}}</p>{{/if}}
+  </header>
+
   <div class="main">
-    <section class="left">
-      <div class="art">
+    <section class="art" aria-label="武器立绘">
         <!-- 图案 A（羊皮纸）：六颗米色星芒打底，米色圆盘压在上面，只露出四角 -->
         <svg class="deco deco-parchment" viewBox="0 0 452 384">
           <g fill="#E3D6BD">
@@ -375,38 +350,9 @@
         </svg>
 
         {{if image}}<img class="art-img{{if local}} local{{/if}} {{artType}}" src="{{image}}" referrerpolicy="no-referrer">{{/if}}
-      </div>
-
-      {{if skillName || skillDesc}}
-      <div class="panel skill">
-        <div class="sec-head">
-          <i class="dm"></i><h2>{{skillName}}</h2><span class="line"></span>
-        </div>
-        {{if skillDesc}}<div class="skill-body">{{@ skillDesc}}</div>{{/if}}
-      </div>
-      {{/if}}
     </section>
 
     <section class="right">
-      <div class="crumb">
-        {{if type}}<span class="type">{{type}}</span>{{/if}}
-        <span class="line"></span>
-        <span class="brand">观测枢</span>
-      </div>
-
-      <div class="name-row">
-        <h1 class="title">{{name}}</h1>
-      </div>
-
-      <div class="sub">
-        {{if stars.length}}
-        <div class="stars">
-          {{each stars}}<svg viewBox="-16 -16 32 32"><path d="M0 -13.6 L4 -5.4 L13 -4.2 L6.6 2 L8 11 L0 6.8 L-8 11 L-6.6 2 L-13 -4.2 L-4 -5.4Z" fill="url(#gold)" stroke="rgba(255,248,224,.9)" stroke-width="1.2" stroke-linejoin="round"/></svg>{{/each}}
-        </div>
-        {{/if}}
-        {{if flavor}}<p class="flavor">{{flavor}}</p>{{/if}}
-      </div>
-
       {{if base.length || obtain}}
       <div class="stats">
         {{each base b}}
@@ -416,21 +362,33 @@
       </div>
       {{/if}}
 
-      {{if materials.length}}
-      <div class="panel block grow">
-        <div class="sec-head"><i class="dm"></i><h2>升级材料</h2><span class="line"></span>{{if days}}<span class="note">{{days}}</span>{{/if}}</div>
-        <div class="grid" style="--mat-cols: {{matCols || 6}}">
-          {{each materials m}}
-          <div class="tile r{{m.rarity || 1}}">
-            {{if m.img}}<img src="{{m.img}}" referrerpolicy="no-referrer">{{/if}}
-            {{if m.num}}<span class="num">{{m.num}}</span>{{/if}}
-          </div>
-          {{/each}}
+      {{if skillName || skillDesc}}
+      <div class="panel skill">
+        <div class="sec-head">
+          <i class="dm"></i><h2>{{skillName || '技能效果'}}</h2><span class="line"></span>
         </div>
+        {{if skillDesc}}<div class="skill-body">{{@ skillDesc}}</div>{{/if}}
       </div>
       {{/if}}
     </section>
   </div>
+
+  {{if materials.length}}
+  <section class="panel materials-panel">
+    <div class="sec-head"><i class="dm"></i><h2>升级材料</h2><span class="line"></span>{{if days}}<span class="note">{{days}}</span>{{/if}}</div>
+    <div class="materials-grid">
+      {{each materials m}}
+      <div class="mat-item">
+        <div class="tile r{{m.rarity || 1}}">
+          {{if m.img}}<img src="{{m.img}}" alt="{{m.name}}" referrerpolicy="no-referrer">{{/if}}
+          {{if m.num}}<span class="num">{{m.num}}</span>{{/if}}
+        </div>
+        <span class="mat-name" title="{{m.name}}">{{m.name}}</span>
+      </div>
+      {{/each}}
+    </div>
+  </section>
+  {{/if}}
 
   <footer class="foot">
     <i class="dm"></i>
@@ -441,17 +399,6 @@
 </div>
 
 <script>
-/** 技能卡排版：按剩余高度缩字号（20→14），用 scrollHeight 量内容，不能用被压缩的 offsetHeight */
-(function () {
-  var left = document.querySelector('.left');
-  var body = document.querySelector('.skill-body');
-  var card = document.querySelector('.skill');
-  if (!left || !body || !card) return;
-  var avail = Math.max(240, left.clientHeight - 300 - 14);
-  var size = 20;
-  body.style.fontSize = size + 'px';
-  while (size > 14 && card.scrollHeight > avail) { size -= 0.5; body.style.fontSize = size + 'px'; }
-})();
 (function () {
   var cfg = {{@ pageCfg}};
   document.querySelectorAll('img').forEach(function (img) {
