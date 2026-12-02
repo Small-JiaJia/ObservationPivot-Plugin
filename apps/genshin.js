@@ -35,15 +35,36 @@ function indexMaps (index) {
   return m
 }
 
+/**
+ * dishAliases / userAliases 只跟目录、别名表、已抓到的特色料理有关，按目录对象缓存。
+ * 以前每条消息都重建一次：368 道特色料理 + 364 条别名，单次 6~7ms，纯属白烧 CPU。
+ * 料理索引在后台补全时会变，所以用 done 数量和名字数量的组合当签名，变了就重建。
+ */
+const aliasMemo = new WeakMap()
+function memoOf (index) {
+  let m = aliasMemo.get(index)
+  if (!m) {
+    m = { dishes: null, dishSig: '', user: new Map(), userRef: null }
+    aliasMemo.set(index, m)
+  }
+  return m
+}
+
 /** 特色料理等品质名 → { 所属食物标题, 料理名 }；和目录里已有条目同名的不收 */
 function dishAliases (index) {
   const { byId, byTitle } = indexMaps(index)
+  const d = source.loadDishes()
+  const sig = `${d.done.size}|${Object.keys(d.names).length}`
+  const memo = memoOf(index)
+  if (memo.dishSig === sig && memo.dishes) return memo.dishes
   const out = new Map()
-  for (const [name, id] of Object.entries(source.loadDishes().names)) {
+  for (const [name, id] of Object.entries(d.names)) {
     const k = norm(name)
     const e = byId.get(id)
     if (k && e && !byTitle.has(k)) out.set(k, { title: e.title, name })
   }
+  memo.dishes = out
+  memo.dishSig = sig
   return out
 }
 
@@ -56,8 +77,19 @@ function iconResolver (index) {
 /** 可用的别名：去掉与标题同名的；plain（消息既不带 # 也不带「图鉴」）时再去掉弱别名 */
 function userAliases (index, plain) {
   const { byTitle } = indexMaps(index)
+  const all = getAliases(GAME)
+  const memo = memoOf(index)
+  // 别名表文件改了会换成新的 Map 对象，这里跟着失效
+  if (memo.userRef !== all) {
+    memo.user.clear()
+    memo.userRef = all
+  }
+  const hit = memo.user.get(plain)
+  if (hit) return hit
   const weak = plain ? getWeakAliases(GAME) : new Set()
-  return new Map([...getAliases(GAME)].filter(([k]) => !byTitle.has(k) && !weak.has(k)))
+  const out = new Map([...all].filter(([k]) => !byTitle.has(k) && !weak.has(k)))
+  memo.user.set(plain, out)
+  return out
 }
 
 /** 不带「图鉴」的消息先粗筛：只有精确标题、别名、料理名才值得走完整匹配 */
@@ -193,7 +225,8 @@ function starMsgs (name, star, list) {
 
 /** 分类指令：武器 / 小道具 → 总览；五星武器 / 金色小道具 → 该品质按版本分组的列表；不是分类或道具类型返回 null */
 function categoryReply (q, index) {
-  const pool = index.filter(e => !skipped(e))
+  const skip = skipSet()
+  const pool = index.filter(e => !skipped(e, skip))
   const versions = getVersions(GAME)
   const find = n => {
     const list = listCategory(n, pool, versions)
@@ -215,8 +248,13 @@ function categoryReply (q, index) {
   return picked.length ? starMsgs(name, star, picked) : [`「${name}」没有${STAR_COLORS[star]}（${STAR_NAMES[star]}）条目`]
 }
 
-/** 属于 skipCategories 的条目不响应，交给其他插件 */
-const skipped = entry => (getConfig().skipCategories || []).some(c => entry.path.includes(c))
+/** 属于 skipCategories 的条目不响应，交给其他插件；批量过滤时把 set 传进来，别每条都读一次配置 */
+const skipSet = () => new Set((getConfig().skipCategories || []).map(String))
+const skipped = (entry, set = skipSet()) => {
+  if (!set.size) return false
+  for (const c of set) if (entry.path.includes(c)) return true
+  return false
+}
 
 /** 能否直接发名称查询：分类在 bareCategories 内，且不在 strictTitles 里 */
 function bareAllowed (entry) {
@@ -356,13 +394,15 @@ export class ObcGenshin extends plugin {
     if (res.type === 'hit') return this.sendEntry(res.entry, false, res.dish)
 
     if (res.type === 'multi') {
-      res.list = res.list.filter(e => !skipped(e))
+      const skip = skipSet()
+      res.list = res.list.filter(e => !skipped(e, skip))
       if (!res.list.length) return false
       if (res.list.length === 1) return this.sendEntry(res.list[0])
       return this.reply(`「${q}」对应多个条目，写完整一点：\n${res.list.map(x => x.title).join('、')}`)
     }
     if (loose) return false
-    res.suggest = res.suggest.filter(e => !skipped(e))
+    const skip = skipSet()
+    res.suggest = res.suggest.filter(e => !skipped(e, skip))
     if (res.suggest.length) {
       return this.reply(`没找到「${q}」，你要找的是不是：${res.suggest.map(x => x.title).join('、')}`)
     }
