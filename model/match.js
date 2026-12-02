@@ -78,8 +78,7 @@ export function getVersions (game) {
 }
 
 /** 条目上线版本：按条目所属分类查版本表，查不到返回空字符串 */
-function versionOf (entry, versions) {
-  const t = norm(entry.title)
+function versionOf (entry, versions, t = normTitle(entry)) {
   for (const [cat, map] of Object.entries(versions || {})) {
     if (entry.path.includes(cat) && map.has(t)) return map.get(t)
   }
@@ -114,6 +113,48 @@ function uniqueByTitle (list) {
 }
 
 /**
+ * 目录的规范化索引：标题数组、标题反查表，按目录对象缓存。
+ * matchEntry 一次查询要把 4600 个标题 norm 三遍（NFKC + 一堆正则），实测 8ms；
+ * 预计算后同样的查询 1ms 出头。目录刷新会换新数组对象，缓存自动失效。
+ */
+const metaCache = new WeakMap()
+/** 条目对象 → 规范化标题，建索引时顺手记，供 versionOf 复用 */
+const normOf = new WeakMap()
+
+function indexMeta (index) {
+  let m = metaCache.get(index)
+  if (m) return m
+  const titles = new Array(index.length)
+  const byTitle = new Map()
+  for (let i = 0; i < index.length; i++) {
+    const e = index[i]
+    const t = norm(e.title)
+    titles[i] = t
+    normOf.set(e, t)
+    const arr = byTitle.get(t)
+    if (arr) arr.push(e)
+    else byTitle.set(t, [e])
+  }
+  m = { titles, byTitle }
+  metaCache.set(index, m)
+  return m
+}
+
+/** 标题的规范化形式：目录建过索引就直接取，没有就现算（条目对象是同一个，过滤出来的子集也能命中） */
+const normTitle = e => normOf.get(e) ?? norm(e.title)
+
+/** 分类名就那么几十个，norm 结果缓存起来，免得 listCategory 对每个条目的每个路径层级都算一遍 */
+const pathNormMemo = new Map()
+const normPath = p => {
+  let v = pathNormMemo.get(p)
+  if (v === undefined) {
+    v = norm(p)
+    if (pathNormMemo.size < 200) pathNormMemo.set(p, v)
+  }
+  return v
+}
+
+/**
  * 返回：
  *   { type: 'hit', entry, via: 'alias' | 'exact' | 'partial' }
  *   { type: 'multi', list }
@@ -123,6 +164,7 @@ export function matchEntry (query, index, { aliases = new Map(), priority = [] }
   const q = norm(query)
   if (!q) return { type: 'none', suggest: [] }
 
+  const { titles, byTitle } = indexMeta(index)
   const rank = e => {
     const i = priority.findIndex(p => e.path.includes(p))
     return i < 0 ? priority.length : i
@@ -131,26 +173,30 @@ export function matchEntry (query, index, { aliases = new Map(), priority = [] }
 
   const target = aliases.get(q)
   if (target) {
-    const t = norm(target)
-    const hits = index.filter(e => norm(e.title) === t)
-    if (hits.length) return { type: 'hit', entry: hits.sort(byRank)[0], via: 'alias' }
+    // byTitle 里的是缓存数组，排序前先复制一份，别把缓存顺序改掉
+    const hits = byTitle.get(norm(target))
+    if (hits?.length) return { type: 'hit', entry: [...hits].sort(byRank)[0], via: 'alias' }
   }
 
-  const exact = index.filter(e => norm(e.title) === q)
-  if (exact.length) return { type: 'hit', entry: exact.sort(byRank)[0], via: 'exact' }
+  const exact = byTitle.get(q)
+  if (exact?.length) return { type: 'hit', entry: [...exact].sort(byRank)[0], via: 'exact' }
 
   // 模糊匹配：命中多个时按分类优先级（角色>武器>圣遗物…）排，再按标题长度
-  const partialAll = index.filter(e => norm(e.title).includes(q))
+  const partialAll = []
+  for (let i = 0; i < titles.length; i++) if (titles[i].includes(q)) partialAll.push(index[i])
   const partial = uniqueByTitle(partialAll.sort(byRank))
   if (partial.length === 1) return { type: 'hit', entry: partial[0], via: 'partial' }
   if (partial.length > 1) return { type: 'multi', list: partial.slice(0, 12) }
 
-  const suggest = index
-    .map(e => ({ e, s: similarity(q, norm(e.title)) }))
-    .filter(x => x.s >= 0.5)
-    .sort((a, b) => b.s - a.s || byRank(a.e, b.e))
-    .map(x => x.e)
-  return { type: 'none', suggest: uniqueByTitle(suggest).slice(0, 5) }
+  const suggest = []
+  for (let i = 0; i < titles.length; i++) {
+    const s = similarity(q, titles[i])
+    if (s >= 0.5) suggest.push({ e: index[i], s })
+  }
+  return {
+    type: 'none',
+    suggest: uniqueByTitle(suggest.sort((a, b) => b.s - a.s || byRank(a.e, b.e)).map(x => x.e)).slice(0, 5)
+  }
 }
 
 const STAR_WORDS = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5 }
@@ -175,13 +221,19 @@ function sortEntries (list, versions) {
 /** 查询词正好是某个分类名（如“武器”）时，返回该分类下排好序的条目 */
 export function listCategory (query, index, versions = {}) {
   const q = norm(query)
-  const list = index.filter(e => e.path.some(p => norm(p) === q))
+  const list = index.filter(e => (e.path || []).some(p => normPath(p) === q))
   return list.length ? sortEntries(list, versions) : null
 }
 
 /** 背包条目的道具类型（目录标签「道具类型/xx」），没有返回空字符串 */
+const typeCache = new WeakMap()
 function itemType (entry) {
-  return (entry.tags || []).find(t => t.k === '道具类型')?.v || ''
+  let v = typeCache.get(entry)
+  if (v === undefined) {
+    v = (entry.tags || []).find(t => t.k === '道具类型')?.v || ''
+    typeCache.set(entry, v)
+  }
+  return v
 }
 
 /** 游戏背包页签 → 观测枢道具类型；“xx地区特产”都归材料，没列到的新类型单独成组 */
@@ -193,12 +245,19 @@ export const BAG_TABS = {
   小道具: ['小道具']
 }
 
-/** 背包条目所属的游戏页签；没有道具类型返回空字符串 */
+/** 背包条目所属的游戏页签；没有道具类型返回空字符串。目录里条目对象是固定的，算一次就够 */
+const tabCache = new WeakMap()
 export function itemTab (entry) {
+  let v = tabCache.get(entry)
+  if (v !== undefined) return v
   const type = itemType(entry)
-  if (!type) return ''
-  const tab = Object.keys(BAG_TABS).find(k => BAG_TABS[k].includes(type))
-  return tab || (type.endsWith('地区特产') ? '材料' : type)
+  if (!type) v = ''
+  else {
+    const tab = Object.keys(BAG_TABS).find(k => BAG_TABS[k].includes(type))
+    v = tab || (type.endsWith('地区特产') ? '材料' : type)
+  }
+  tabCache.set(entry, v)
+  return v
 }
 
 /** 查询词是背包页签（如“养成道具”“任务”）或观测枢道具类型（如“角色天赋素材”，可只写开头，需唯一）时，返回 { type, list }；否则 null */

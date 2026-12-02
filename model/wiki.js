@@ -1,3 +1,4 @@
+import { esc, isUrl } from './html.js'
 import { sanitizeHtml } from './sanitize.js'
 import { extractNewWeapon } from './weapon.js'
 
@@ -12,9 +13,7 @@ import { extractNewWeapon } from './weapon.js'
  * entry.html 完全不用感知数据来自哪套接口。
  */
 
-const isUrl = s => typeof s === 'string' && /^https?:\/\//i.test(s.trim())
 
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 /** 富文本/单元格/描述：按 HTML 走一遍清洗，纯文本也不受影响 */
 const clean = s => sanitizeHtml(String(s ?? ''))

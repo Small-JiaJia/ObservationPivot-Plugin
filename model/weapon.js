@@ -1,6 +1,6 @@
 import { sanitizeHtml } from './sanitize.js'
+import { stripRaw } from './html.js'
 
-const strip = s => String(s ?? '').replace(/<[^>]+>/g, '')
 const decode = s => String(s ?? '')
   .replace(/&amp;/g, '&')
   .replace(/&lt;/g, '<')
@@ -51,7 +51,7 @@ function parseSkill (html) {
     const m = inner.match(/^([^<]*?)(?:<br[^>]*>|\n)/i)
     let rest = inner
     if (m) {
-      name = strip(m[1]).trim()
+      name = stripRaw(m[1]).trim()
       rest = inner.slice(m[0].length)
     }
     if (hr < 0) rest = rest.split(/<\/strong>/i)[0]
@@ -65,9 +65,9 @@ function parseSkill (html) {
       .trim()
   }
   const tail = hr >= 0 ? h.slice(hr).replace(/^<hr[^>]*>/i, '') : (h.split(/<\/strong>/i)[1] || '')
-  const flavor = strip(tail.split(/<table/i)[0]).trim()
+  const flavor = stripRaw(tail.split(/<table/i)[0]).trim()
   const ob = h.match(/获取途径[：:]?\s*<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/i)
-  const obtain = ob ? strip(ob[1]).trim() : ''
+  const obtain = ob ? stripRaw(ob[1]).trim() : ''
   return { name, desc, flavor, obtain }
 }
 
@@ -129,7 +129,8 @@ export function matColumns (n = 0) {
 }
 
 /** 按突破材料名称匹配秘境开放日，配置见 weapon.domainDays */
-export function materialDays (mats = [], table = {}) {  for (const [days, series] of Object.entries(table || {})) {
+export function materialDays (mats = [], table = {}) {
+  for (const [days, series] of Object.entries(table || {})) {
     if ((series || []).some(k => k && mats.some(m => m.name.includes(k)))) return days
   }
   return ''
@@ -154,6 +155,47 @@ function extractMaxStats (html) {
   return last ? parseStatLines(last) : []
 }
 
+/* 武器的等级段：观测枢的成长数值表按「1级/20级/…/90级」分块，武器最多到 90 级。
+   原来用「最后一组初始基础数值」，遇到被截断或顺序错乱的词条会取错级，这里按等级标签显式找。 */
+const WEAPON_MAX_LV = 90
+
+/** 取 90 级那一段的「初始基础数值」；没有 90 级段时退回最高一级 */
+function extractMaxStatsByLevel (html) {
+  const h = String(html ?? '')
+  const blocks = [...h.matchAll(/<h3>\s*(\d+)\s*级\s*<\/h3>([\s\S]*?)(?=<h3>|$)/g)]
+  if (!blocks.length) return extractMaxStats(h)
+  let best = blocks[0]
+  for (const b of blocks) if (Number(b[1]) > Number(best[1])) best = b
+  const cells = [...best[2].matchAll(/初始基础数值[：:]?\s*<\/th>\s*<td[^>]*>([\s\S]*?)<\/td>/g)]
+  const last = cells[cells.length - 1]?.[1]
+  return last ? parseStatLines(last) : extractMaxStats(h)
+}
+
+/** 副词条里这些是整数数值，其余是百分比 */
+const FLAT_SUB = ['元素精通']
+
+/**
+ * 把 base（[{key,value}]）整理成属性面板要用的结构：一排三格 —— 攻击力 / 副词条 / 获取途径。
+ * 不做任何"满值归一"，武器数值没有上限可比，画进度条会误导。
+ * @returns {{atk?:{key,value}, sub?:{key,value,percent}, obtain?:string}}
+ */
+export function statPanel (base = [], obtain = '') {
+  const atkRow = base.find(b => /基础攻击力|攻击力/.test(b.key))
+  const subRow = base.find(b => b !== atkRow && !/获取途径/.test(b.key))
+  const out = {}
+  if (atkRow) out.atk = { key: atkRow.key, value: atkRow.value }
+  if (subRow) {
+    out.sub = {
+      key: subRow.key,
+      value: subRow.value,
+      // 元素精通这类整数数值不带 %，面板里要区分显示
+      percent: /%/.test(subRow.value) || !FLAT_SUB.some(k => subRow.key.includes(k))
+    }
+  }
+  out.obtain = String(obtain || '').trim()
+  return out
+}
+
 function section (content, ...keys) {
   const secs = Array.isArray(content?.contents) ? content.contents : []
   return secs.find(s => keys.some(k => String(s?.name ?? '').includes(k)))
@@ -168,11 +210,14 @@ function enrichWeapon (w, content) {
   if (p.flavor) w.flavor = p.flavor
   if (p.obtain) w.obtain = p.obtain
 
+  // 旧接口没有 weapon 对象，星级/类型在词条标签里，这里从目录 tags 兜底
+  if (!w.rate) w.rate = Number(String(content?.star || '').match(/\d/)?.[0]) || 0
+
   const growth = section(content, '成长数值')
   if (growth) {
     const mats = extractMaterials(growth.text)
     if (mats.length) w.materials = mats
-    const stats = extractMaxStats(growth.text)
+    const stats = extractMaxStatsByLevel(growth.text)
     if (stats.length) w.base = stats
   }
 
@@ -210,7 +255,7 @@ export function extractNewWeapon (page) {
       w.skillHtml = sanitizeHtml(d.rich_text || '')
       w.skillName = skillName(w.skillHtml)
       const ob = Array.isArray(d.attr) ? d.attr.find(a => String(a.key || '').includes('获取途径')) : null
-      if (ob) w.obtain = strip(Array.isArray(ob.value) ? ob.value.join('') : ob.value).trim()
+      if (ob) w.obtain = stripRaw(Array.isArray(ob.value) ? ob.value.join('') : ob.value).trim()
     }
     if (m.name === '成长数值') {
       const basic = d.list?.[0]?.attr?.find(a => String(a.key || '').includes('初始'))
@@ -254,7 +299,7 @@ function extractOldWeapon (content) {
       } else if (b.partKey === 'description') {
         w.skillHtml = sanitizeHtml(d.content || '')
         w.skillName = skillName(w.skillHtml)
-        if (d.proceed) w.obtain = strip(d.proceed).trim()
+        if (d.proceed) w.obtain = stripRaw(d.proceed).trim()
       } else if (b.partKey === 'value') {
         const levels = Array.isArray(d.data) ? d.data : []
         const top = levels.filter(l => l?.basic).pop()

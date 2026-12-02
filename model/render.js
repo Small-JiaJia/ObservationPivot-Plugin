@@ -1,16 +1,17 @@
+import { esc } from './html.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { getConfig, pluginRoot, pluginName } from './config.js'
 import { sanitizeHtml } from './sanitize.js'
-import { extractWeapon, materialDays, matColumns } from './weapon.js'
+import { extractWeapon, materialDays, matColumns, statPanel } from './weapon.js'
 import { extractCharacter } from './character.js'
 import { layoutCard } from './card-layout.js'
-import { monsterStats } from './nanoka.js'
+import { monsterStats, itemIcon } from './nanoka.js'
 import { keyMaterials } from './charMaterials.js'
 import { charAttrs } from './charAttrs.js'
 import { dishBgColor } from './dishEdge.js'
-import { buildCard } from './card.js'
+import { buildCard, dishNames } from './card.js'
 
 const TPL = path.join(pluginRoot, 'resources', 'html', 'entry.html')
 const WTPL = path.join(pluginRoot, 'resources', 'html', 'weapon.html')
@@ -248,7 +249,6 @@ function paginateSections (sections, limit = PAGE_LIMIT) {
   return pages.map((items, i) => ({ no: i + 1, first: i === 0, sections: items }))
 }
 
-const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
 /**
  * 通用长图的整页 HTML。在 JS 里直接拼，模板那边只留一个 <%=# pageHtml %> 占位：
@@ -257,20 +257,20 @@ const escHtml = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '
 function buildPagesHtml (pages, { title, summary, icon, tags, time }) {
   return pages.map(p => {
     const head = p.first
-      ? `<header class="head" style="--accent: ${escHtml(tags.accent || '#C9A66B')}">
+      ? `<header class="head" style="--accent: ${esc(tags.accent || '#C9A66B')}">
       <div class="frame"><i></i><i></i><i></i><i></i></div>
-      ${icon ? `<img class="icon" src="${escHtml(icon)}" referrerpolicy="no-referrer">` : ''}
+      ${icon ? `<img class="icon" src="${esc(icon)}" referrerpolicy="no-referrer">` : ''}
       <div>
-        ${tags.starText ? `<div class="stars">${escHtml(tags.starText)}</div>` : ''}
-        <h1 class="title">${escHtml(title)}</h1>
+        ${tags.starText ? `<div class="stars">${esc(tags.starText)}</div>` : ''}
+        <h1 class="title">${esc(title)}</h1>
         <div class="sub">
-          ${tags.crumb ? `<span class="crumb">${escHtml(tags.crumb)}</span>` : ''}
-          ${(tags.chips || []).map(c => `<span class="chip${c.accent ? ' el' : ''}">${escHtml(c.text)}</span>`).join('')}
+          ${tags.crumb ? `<span class="crumb">${esc(tags.crumb)}</span>` : ''}
+          ${(tags.chips || []).map(c => `<span class="chip${c.accent ? ' el' : ''}">${esc(c.text)}</span>`).join('')}
         </div>
       </div>
     </header>
     ${summary ? `<div class="summary">${summary}</div>` : ''}`
-      : `<div class="page-head"><b>${escHtml(title)}</b><span>${p.no} / ${pages.length}</span></div>`
+      : `<div class="page-head"><b>${esc(title)}</b><span>${p.no} / ${pages.length}</span></div>`
     return `<div class="page" data-page="${p.no}">
     ${head}
 
@@ -278,7 +278,7 @@ function buildPagesHtml (pages, { title, summary, icon, tags, time }) {
 
     <footer class="foot">
       <span>数据来源：米游社观测枢，内容版权归米哈游所有</span>
-      <span>${pages.length > 1 ? `${p.no} / ${pages.length} 页 · ` : ''}${escHtml(time)}</span>
+      <span>${pages.length > 1 ? `${p.no} / ${pages.length} 页 · ` : ''}${esc(time)}</span>
     </footer>
   </div>`
   }).join('\n')
@@ -341,7 +341,10 @@ function artifactPieceIndex (dir) {
         if (piece?.name && set?.name) map.set(piece.name, { set: set.name, idx })
       }
     }
-  } catch {}
+  } catch (err) {
+    // 喵喵插件没装、或目录结构变了：退回用「部位名」匹配（仍能出图，只是个别套装有偏差）
+    if (err.code !== 'ENOENT') logger?.debug?.(`[${pluginName}] 读取圣遗物部件索引失败 ${dir}：${err.message}`)
+  }
   pieceIndexCache.set(dir, map)
   return map
 }
@@ -499,7 +502,10 @@ function materialIndex (dir) {
         if (file.endsWith('.webp')) map.set(file.slice(0, -5), path.join(subDir, file))
       }
     }
-  } catch {}
+  } catch (err) {
+    // 喵喵的材料图目录不存在时，全部走观测枢图标兜底；其余错误记一笔
+    if (err.code !== 'ENOENT') logger?.debug?.(`[${pluginName}] 读取材料图标索引失败 ${dir}：${err.message}`)
+  }
   materialIndexCache.set(dir, map)
   return map
 }
@@ -568,8 +574,22 @@ async function doRender (gameKey, entry, view, r, tplFile = TPL, opts = {}) {
 }
 
 
-/** 渲染一个条目，返回图片 Buffer 数组；不缓存图片，每次都重新生成 */
-export async function renderEntry (gameKey, entry, content, { onStart, dish, iconOf } = {}) {
+/**
+ * 渲染一个条目，返回图片 Buffer 数组；不缓存图片，每次都重新生成。
+ *
+ * 同一条目并发查询（两个群同时发同一条）只渲染一次。去重必须在最外层：
+ * 原来放在解析、排版、量高之后，等走到那里两边重活都干完了，等于没去重。
+ */
+export async function renderEntry (gameKey, entry, content, opts = {}) {
+  const key = `${gameKey}:${entry.id}:${opts.dish || ''}`
+  const running = inflight.get(key)
+  if (running) return running
+  const job = renderEntryNow(gameKey, entry, content, opts).finally(() => inflight.delete(key))
+  inflight.set(key, job)
+  return job
+}
+
+async function renderEntryNow (gameKey, entry, content, { onStart, dish, iconOf } = {}) {
   const cfg = getConfig()
   const r = cfg.render || {}
   const weapon = entry.path.includes('武器') ? extractWeapon(content) : null
@@ -582,29 +602,67 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
   // 这里两个网络请求（nanoka 数值 / 料理图底色采样）互不依赖，提前一起发出去再 await，
   // 别串行等——串行时最坏情况要等两次超时
   const nanoP = isMonster ? monsterStats(entry.title).catch(() => null) : Promise.resolve(null)
+  // 食物图同理：观测枢那张是「料理小图 + 品质底 + 星级」的合成图，四边带白框，
+  // 塞进图版怎么放都不贴合；nanoka 的 item 图标是游戏内透明原图，优先用它
+  const isFood = !weapon && !character && entry.path[entry.path.length - 1] === '食物'
+  const dishIconP = isFood
+    ? (async () => {
+        const names = new Set(dishNames(content))
+        if (dish) names.add(dish)
+        const map = new Map()
+        await Promise.all([...names].map(async n => {
+          const url = await itemIcon(n).catch(() => '')
+          if (url) map.set(n, url)
+        }))
+        return map
+      })()
+    : Promise.resolve(null)
   const dishBgP = character?.dish?.img ? dishBgColor(character.dish.img) : Promise.resolve('')
   const nano = await nanoP
-  const card = (weapon || character) ? null : buildCard(entry, content, { dish, iconOf, pieceArt, matIcon, nano })
+  const dishIcons = await dishIconP
+  const card = (weapon || character) ? null : buildCard(entry, content, {
+    dish,
+    iconOf,
+    pieceArt,
+    matIcon,
+    nano,
+    dishIcon: dishIcons ? n => dishIcons.get(n) || '' : null
+  })
 
   let view
   let tplFile = TPL
   if (weapon) {
     tplFile = WTPL
     const wc = cfg.weapon || {}
+    const base = weapon.base || []
+    const obtain = weapon.obtain || ''
+    // 武器类型：新版接口自带 type，旧接口只有目录标签里的「武器类型」
+    const wtype = weapon.type || (entry.tags || []).find(t => t.k === '武器类型')?.v || ''
+    const rate = weapon.rate || Number(String((entry.tags || []).find(t => t.k === '武器星级')?.v || '').match(/\d/)?.[0]) || 0
     // 武器名用汉仪文黑（原神 UI 用的就是这一系），本机没有该文件时模板会回退系统字体
     const fontFile = path.resolve(process.cwd(), 'resources/common/font/HYWH-65W.woff')
     view = {
       ...weapon,
+      type: wtype,
+      rate,
+      base,
       fontUrl: fs.existsSync(fontFile) ? pathToFileURL(fontFile).href : '',
       // 双主题：parchment（羊皮纸+暗金）/ azure（蓝白），配置留空即随机
       skin: pickSkin(wc.skin),
       ...weaponArt(weapon, wc.artDir),
       width: SIZE.weapon[0],
       height: SIZE.weapon[1],
-      stars: Array.from({ length: Math.min(weapon.rate || 0, 5) }, (_, i) => i),
+      // 属性面板：固定两行（攻击力 / 副词条），副词条缺失时第二行放获取途径
+      panel: statPanel(base, obtain),
+      stars: Array.from({ length: Math.min(rate, 5) }, (_, i) => i),
       // 立绘背景星芒按星级取色（五星金 / 四星紫 / 三星及以下蓝），和游戏里一致
-      rayId: (weapon.rate || 0) >= 5 ? 'ray5' : (weapon.rate || 0) >= 4 ? 'ray4' : 'ray3',
-      materials: (weapon.materials || []).map(m => ({ ...m, img: matIcon(m.name) || m.img })),
+      rayId: rate >= 5 ? 'ray5' : rate >= 4 ? 'ray4' : 'ray3',
+      // 材料图标：优先用喵喵的透明底图（local=true，模板据此决定要不要画格子底）；
+      // 退回观测枢的图标时它自带品质底色和星级，模板里直接铺满、不再套框
+      materials: (weapon.materials || []).map(m => {
+        const local = matIcon(m.name)
+        return { ...m, img: local || m.img, local: !!local }
+      }),
       // 材料列数：按数量选一个能整除的列数，别让最后一行空出半排。
       // 12 个 → 4 列 3 行（正好铺满）；10 个 → 5 列 2 行；9 个 → 3 列 3 行
       matCols: matColumns((weapon.materials || []).length),
@@ -725,29 +783,21 @@ export async function renderEntry (gameKey, entry, content, { onStart, dish, ico
 
   view.time = new Date().toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' })
 
-  const key = `${gameKey}:${entry.id}:${dish || ''}`
-  if (inflight.has(key)) return inflight.get(key)
-
-  const job = (async () => {
-    onStart?.()
-    const bufs = []
-    // 角色卡的 pages 是页名数组，通用长图的 pages 是页块对象；两种都逐页渲染
-    const pageList = view.pages ? view.pages.map(p => (typeof p === 'string' ? p : p.no)) : null
-    if (pageList) {
-      // 分页逐张排队渲染，不一次占住渲染器太久
-      for (const [i, page] of pageList.entries()) {
-        const pv = { ...view, page, pageNo: i + 1, pageCount: pageList.length }
-        bufs.push(...await enqueue(() => doRender(gameKey, { ...entry, id: `${entry.id}_${page}`, title: `${entry.title}·${i + 1}` }, pv, r, tplFile)))
-      }
-    } else {
-      bufs.push(...await enqueue(() => doRender(gameKey, entry, view, r, tplFile)))
+  onStart?.()
+  const bufs = []
+  // 角色卡的 pages 是页名数组，通用长图的 pages 是页块对象；两种都逐页渲染
+  const pageList = view.pages ? view.pages.map(p => (typeof p === 'string' ? p : p.no)) : null
+  if (pageList) {
+    // 分页逐张排队渲染，不一次占住渲染器太久
+    for (const [i, page] of pageList.entries()) {
+      const pv = { ...view, page, pageNo: i + 1, pageCount: pageList.length }
+      bufs.push(...await enqueue(() => doRender(gameKey, { ...entry, id: `${entry.id}_${page}`, title: `${entry.title}·${i + 1}` }, pv, r, tplFile)))
     }
-    if (!bufs.length) throw new Error('渲染器没有返回图片，看一下后台日志')
-    return bufs
-  })().finally(() => inflight.delete(key))
-
-  inflight.set(key, job)
-  return job
+  } else {
+    bufs.push(...await enqueue(() => doRender(gameKey, entry, view, r, tplFile)))
+  }
+  if (!bufs.length) throw new Error('渲染器没有返回图片，看一下后台日志')
+  return bufs
 }
 
 /** 渲染帮助页（网页排版，不是纯文字）；调用方自己接住失败情况，退回纯文字帮助 */
@@ -763,4 +813,4 @@ export async function renderHelp (gameKey, view) {
   const bufs = await enqueue(() => doRender(gameKey, { id: 'help', title: '帮助' }, data, r, HTPL))
   if (!bufs.length) throw new Error('渲染器没有返回图片，看一下后台日志')
   return bufs
-}
+}

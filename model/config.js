@@ -17,7 +17,12 @@ if (!fs.existsSync(dataRoot)) {
     try {
       fs.renameSync(legacyData, dataRoot)
       break
-    } catch {}
+    } catch (err) {
+      // 迁移失败不阻断启动（新目录会在首次写入时自动建），但必须留痕：
+      // 表现为「旧缓存凭空消失、全部重新拉取」，不记日志的话根本猜不到原因
+      // （常见于旧目录被其他进程占用，Windows 下 rename 会直接 EBUSY）
+      console.warn(`[ObservationPivot] 旧数据目录迁移失败（跳过，将使用新目录）：${legacyData} → ${dataRoot}：${err.message}`)
+    }
   }
 }
 

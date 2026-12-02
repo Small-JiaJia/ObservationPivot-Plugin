@@ -1,5 +1,5 @@
+import fs from 'node:fs'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { pluginRoot, getConfig, pluginName } from './config.js'
 import { getRenderer, renderScale, SIZE, SIZE_BY_KIND, renderTemplateFile } from './render.js'
 
@@ -67,8 +67,40 @@ const MEASURE_VIEWPORT = { width: 1400, height: 4000 }
 const CARD_TALL_H = 1400
 
 /**
+ * 量高用的浏览器页：整个进程只留一张。
+ *
+ * 原来每次量高都 newPage + goto(file, networkidle0)。networkidle0 的定义是「连续 500ms 没有网络活动」，
+ * 一张长卡要量十几次（每个块、每个 put 各一次），光这个空闲等待就是好几秒。
+ * 现在同一张 page 反复 setContent(html, 'load')：CSS 是内联的、图片走浏览器缓存，
+ * 量出来的高度和 goto 完全一致（同一套 CSS、同一个容器），但省掉了新建页面和空闲等待。
+ */
+let measurePage = null
+async function measurePageOf (rd) {
+  if (measurePage && !measurePage.isClosed()) return measurePage
+  // 浏览器是懒加载的：第一次出图前 rd.browser 还是 false，量高会直接失败（长卡退化成横版、溢出）
+  if (!rd.browser && typeof rd.browserInit === 'function') {
+    try { await rd.browserInit() } catch { return null }
+  }
+  if (!rd.browser) return null
+  measurePage = await rd.browser.newPage()
+  await measurePage.setViewport(MEASURE_VIEWPORT)
+  return measurePage
+}
+
+/** 量高失败时把复用的页扔掉，下次重新开一张，别让一张坏页拖垮后面所有卡片 */
+async function dropMeasurePage () {
+  const page = measurePage
+  measurePage = null
+  if (page) await page.close().catch(() => {})
+}
+
+/**
  * 量高：Yunzai 渲染器没有单独的量高接口，借它的 dealTpl 把 HTML 落到磁盘（模板、图片规则和出图一致），
- * 再用同一个浏览器开一页量 #container。量不出来返回 0，调用方按横版处理，不阻断出图。
+ * 再在复用的量高页里 setContent 后量 #container。量不出来返回 0，调用方按横版处理，不阻断出图。
+ *
+ * 注意：这里每次都走 `dealTpl`（写盘 + 模板编译），是**贵操作**（实测 10~30ms，且随图片规则复杂度上升）。
+ * 分页时一个长卡要量十几次，所以 `paginateCard` 另有一条便宜路径：模板只渲染一次，
+ * 之后用 replacePages() 直接替换页面里的 `.page` 节点来量，不再经过模板引擎。
  */
 async function measureTpl (entry, view, r, tplFile) {
   const rd = await getRenderer()
@@ -82,7 +114,7 @@ async function measureTpl (entry, view, r, tplFile) {
       imgType: 'jpeg',
       quality: r.quality || 90,
       multiPage: false,
-      pageGotoParams: { waitUntil: 'networkidle0', timeout: r.timeout || 60000 },
+      pageGotoParams: { waitUntil: 'load', timeout: r.timeout || 60000 },
       width: view.width || SIZE.card[0],
       ...view,
       pageCfg: pageCfg(r),
@@ -90,22 +122,65 @@ async function measureTpl (entry, view, r, tplFile) {
     })
   } catch { return 0 }
   if (!file) return 0
-  const browser = rd.browser
-  if (!browser) return 0
-  let page
+  const page = await measurePageOf(rd)
+  if (!page) return 0
   try {
-    page = await browser.newPage()
-    await page.setViewport(MEASURE_VIEWPORT)
-    await page.goto(pathToFileURL(path.resolve(file)).href, { waitUntil: 'networkidle0', timeout: r.timeout || 60000 })
+    const html = fs.readFileSync(path.resolve(file), 'utf8')
+    await page.setContent(html, { waitUntil: 'load', timeout: r.timeout || 60000 })
     // 等图片解码完，图片没撑开会把高度量矮
     await page.evaluate(() => Promise.all([...document.images].map(img => (img.decode ? img.decode().catch(() => {}) : null))))
     const h = await page.evaluate(() => Math.ceil((document.getElementById('container') || document.body).getBoundingClientRect().height))
     return h || 0
   } catch (e) {
     logger.debug(`[${pluginName}] 通用卡量高失败，按横版处理：${e.message}`)
+    await dropMeasurePage()
     return 0
-  } finally {
-    if (page) await page.close().catch(() => {})
+  }
+}
+
+/**
+ * 便宜量高：先把「某一份 pages 内容」渲染成 HTML 并注入复用的量高页，
+ * 之后同一张卡的所有试探都只替换 `.page` 节点，不再走模板引擎、不再写盘。
+ *
+ * 做法：首帧仍然让模板渲染一次（拿到完整的 head/style/脚本），
+ * 把其中 `.page` 的外壳留作样板；后续每次只换内层 HTML。
+ * 返回一个 measure(html) 函数，量不出来抛错由调用方兜底。
+ *
+ * 注意：这里**不缓存 page 引用** —— measureTpl 量高失败时会 dropMeasurePage()
+ * 把页关掉，缓存下来的引用立刻变成死对象，后续每次 evaluate 都会抛
+ * "Target closed"。所以每次调用时重新 measurePageOf()，它内部本来就有存活检查。
+ */
+async function cheapMeasurer (entry, view, r) {
+  const rd = await getRenderer()
+  if (typeof rd.dealTpl !== 'function') return null
+  // 首帧：用一个空 pages 占位，只为把样式和脚本灌进页面
+  const first = await measureTpl(entry, { ...view, pages: [{ part: 1, head: '', html: '' }] }, r, CTPL)
+  if (!first) return null
+
+  return async function measureHtml (html) {
+    const page = await measurePageOf(rd)
+    if (!page) return 0
+    try {
+      const h = await page.evaluate(body => {
+        const box = document.getElementById('container')
+        if (!box) return 0
+        // 保留 footer 等外壳，只换中间的 .page 序列
+        box.querySelectorAll('.page').forEach(n => n.remove())
+        const holder = document.createElement('div')
+        holder.className = 'page'
+        holder.setAttribute('data-part', '1')
+        holder.innerHTML = body
+        const foot = box.querySelector('.foot')
+        if (foot) box.insertBefore(holder, foot)
+        else box.appendChild(holder)
+        return Math.ceil(box.getBoundingClientRect().height)
+      }, html)
+      return h || 0
+    } catch {
+      // 页面坏了：扔掉，让下一次重新开一张，本次按未知处理
+      await dropMeasurePage()
+      return 0
+    }
   }
 }
 
@@ -154,7 +229,15 @@ async function paginateCard (entry, view, r) {
       return b.html + (more ? '<p class="cont">（续）</p>' : '')
     }).join('')
   }
-  const measure = list => measureTpl(entry, { ...view, width: CARD_TALL_W, height: CARD_TALL_H, mode: 'tall', pages: [{ part: 1, head: '', html: pageHtml(list) }] }, r, CTPL)
+  // 便宜量高：模板只渲染一次，之后每次换 .page 内容直接量（见 cheapMeasurer）。
+  // 拿不到（渲染器不支持/首帧失败）就退回每次都走模板的老路径。
+  const cheap = await cheapMeasurer(entry, { ...view, width: CARD_TALL_W, height: CARD_TALL_H, mode: 'tall' }, r)
+    .catch(() => null)
+  const measure = list => {
+    const html = pageHtml(list)
+    if (cheap) return cheap(html).catch(() => 0)
+    return measureTpl(entry, { ...view, width: CARD_TALL_W, height: CARD_TALL_H, mode: 'tall', pages: [{ part: 1, head: '', html }] }, r, CTPL)
+  }
 
   const pages = []
   let cur = []

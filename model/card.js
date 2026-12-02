@@ -1,8 +1,10 @@
+import { esc, strip, isUrl } from './html.js'
 import { sanitizeHtml } from './sanitize.js'
+import { pluginName } from './config.js'
 
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
-const strip = s => String(s ?? '').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim()
-const isUrl = s => typeof s === 'string' && /^https?:\/\//i.test(s.trim())
+/** 卡片解析遇到坏数据时跳过的细节，统一按项目的 logger 写法留痕 */
+const debugLog = msg => logger.debug(`[${pluginName}] ${msg}`)
+
 const flat = x => (x && typeof x === 'object' && !Array.isArray(x) && 'value' in x) ? [].concat(x.value ?? []).join('') : x
 
 /** 正文清洗：去掉内联样式和高亮标记，统一交给模板排版 */
@@ -21,6 +23,8 @@ const starOf = v => {
   const m = String(v ?? '').match(/([一二三四五1-5])\s*星/)
   return m ? STAR_WORDS[m[1]] || Number(m[1]) : 0
 }
+/** 一个词条可能带多个星级标签（圣遗物常见「五星 + 四星」两档），取最高那档画星星 */
+const maxStarOf = (entry, ...keys) => Math.max(0, ...(entry.tags || []).filter(t => keys.includes(t.k)).map(t => starOf(t.v)))
 const tag = (entry, ...keys) => (entry.tags || []).find(t => keys.includes(t.k))?.v || ''
 
 /** 旧版正文里 obc-tmpl 组件的 data-data（URL 编码的 JSON） */
@@ -30,7 +34,11 @@ function parseParts (content) {
     for (const m of String(s?.text ?? '').matchAll(/data-data="([^"]+)"/g)) {
       try {
         for (const p of [].concat(JSON.parse(decodeURIComponent(m[1])))) if (p?.tmplKey) out.push(p)
-      } catch {}
+      } catch (err) {
+        // 单个组件解不出来不该拖垮整张卡，但得留痕：旧版正文里格式损坏很常见，
+        // 静默吞掉的话表现为「某些菜/材料莫名消失」，事后完全没法定位
+        debugLog(`正文组件解析失败（已跳过）：${err.message}`)
+      }
     }
   }
   return out
@@ -89,11 +97,6 @@ const tagsBlock = (title, items, cls = '') => {
   const body = items.filter(Boolean).map(t => `<span class="tag">${esc(t)}</span>`).join('')
   return body ? block(title, `<div class="tags">${body}</div>`, cls) : ''
 }
-const piecesBlock = pieces => pieces.length
-  ? `<div class="pieces">${pieces.map(p =>
-    `<div class="piece"><div class="piece-art">${p.img ? `<img src="${esc(p.img)}">` : ''}</div><div class="piece-name">${esc(p.name)}</div><div class="piece-slot">${esc(p.slot)}</div><div class="piece-desc">${esc(p.desc)}</div></div>`
-  ).join('')}</div>`
-  : ''
 
 /** 页面里的词条卡片（custom-entry-wrapper），取名称和图片 */
 function entryCards (html) {
@@ -113,7 +116,10 @@ const widget = (content, test) => (Array.isArray(content?.widgets) ? content.wid
 
 const chip = (k, v) => {
   const t = strip(v)
-  return t ? { k, v: t, wide: t.length > 10 } : null
+  // 「获得方式 / 食谱获取」这类说明性字段一定是整行：短了被推成两端对齐像排版错误，
+  // 长了右对齐换行又会把第二行孤零零挂在右边，所以按标签判定而不是按字数
+  const wide = /获得方式|食谱获[得取]|获取途径/.test(k) || t.length > 10
+  return t ? { k, v: t, wide } : null
 }
 
 /** 道具字段：新版 material_base_info 组件，旧版 material 模板 */
@@ -226,16 +232,17 @@ const matsBlock = mats => {
 }
 
 /** 单独一道料理（特色料理 / 奇怪 / 美味品质）的卡片，注明所属的原料理 */
-function dishCard (entry, content, dish, normal) {
+function dishCard (entry, content, dish, normal, opts = {}) {
   const title = strip(entry.title)
+  const dishIcon = opts.dishIcon || (() => '')
   return {
     kind: '食物',
     name: dish.name,
     stars: dish.star || normal.star || starOf(tag(entry, '食物星级', '星级')),
     summary: `「${title}」的${dish.tier === '特色' ? '特色料理' : `${dish.tier}品质`}`,
-    art: { mode: 'circle', images: [dish.img || normal.img || content.icon] },
+    art: { mode: 'plate', images: [dishIcon(dish.name) || dish.img || normal.img || content.icon] },
     chips: [chip('获得方式', dish.obtain || dish.proceed), chip('食谱获取', dish.recipe || normal.recipe)],
-    left: textBlock('', dish.desc, 'grow') + iconsBlock('原料理', [{ name: title, img: normal.img }], 'round'),
+    left: textBlock('', dish.desc, 'grow') + iconsBlock('原料理', [{ name: title, img: dishIcon(title) || normal.img }], 'round'),
     right: rowsBlock('料理效果', [{ k: '效果', html: dish.effect.map(t => `<p>${esc(t)}</p>`).join('') }], 'grow') +
       matsBlock(dish.mats.length ? dish.mats : normal.mats)
   }
@@ -264,25 +271,29 @@ function dossierBlock (desc, specials) {
   return `<div class="card block dossier"><h2>菜肴档案</h2>${text}${sp}</div>`
 }
 
-function food (entry, content, { dish, iconOf, matIcon } = {}) {
+function food (entry, content, { dish, iconOf, matIcon, dishIcon } = {}) {
   const title = strip(entry.title)
-  const tierOf = n => n.startsWith('奇怪的') ? '奇怪' : n.startsWith('美味的') ? '美味' : n === title ? '普通' : '特色'
+  // nanoka 的透明原图优先（观测枢给的是「料理图 + 品质底 + 星级」的合成图，边缘带白框）
+  const artOf = n => dishIcon?.(n) || ''
+  // 「奇怪/美味」不总带「的」：薄荷泡泡糖的劣化版直接叫「奇怪薄荷泡泡糖」，
+  // 原来只认「奇怪的」前缀，会把它当成特色料理单独开一张卡
+  const tierOf = n => /^奇怪/.test(n) ? '奇怪' : /^美味/.test(n) ? '美味' : n === title ? '普通' : '特色'
   const items = foodItems(content, iconOf, matIcon)
     .map(i => ({ ...i, tier: tierOf(i.name) }))
     .sort((a, b) => FOOD_TIERS.indexOf(a.tier) - FOOD_TIERS.indexOf(b.tier))
   if (!items.length) return null
   const normal = items.find(i => i.tier === '普通') || items[0]
   const focus = dish && items.find(i => i.name === dish)
-  if (focus && focus !== normal) return dishCard(entry, content, focus, normal)
+  if (focus && focus !== normal) return dishCard(entry, content, focus, normal, { dishIcon })
   const single = items.length === 1
   const eff = effectRows(items, single)
   const rows = eff.rows
-  const specials = single ? [] : items.filter(i => i.tier === '特色').map(i => ({ name: i.name, img: i.img }))
+  const specials = single ? [] : items.filter(i => i.tier === '特色').map(i => ({ name: i.name, img: artOf(i.name) || i.img }))
   return {
     kind: '食物',
     name: title,
     stars: normal.star || starOf(tag(entry, '食物星级', '星级')),
-    art: { mode: 'circle', images: [normal.img || content.icon] },
+    art: { mode: 'plate', images: [artOf(normal.name) || normal.img || content.icon] },
     chips: [chip('获得方式', normal.obtain || normal.proceed), chip('食谱获取', normal.recipe)],
     // 左栏一张「档案」卡：描述 + 特色料理，右侧一张卡：效果表 + 材料
     left: dossierBlock(normal.desc, specials),
@@ -384,6 +395,20 @@ function hpText (raw) {
   return `${m[2]}（TPS 测算 · 基准 ${m[1]} 级）`
 }
 
+/**
+ * 背景故事里偶尔会混进「挑战后掉落某某」的掉落说明。
+ *
+ * 观测枢把掉落物条目直接续写在 rich_text 后面，「多托雷」一条就有 5529 字，
+ * 其中只有前面 219 字是真的背景，剩下全是四份「异质的树髓」试验报告——
+ * 不切掉的话左栏故事会顶到 9 行上限还读不完，读者一脸问号。
+ * 已缓存 425 个敌人里只有这一条有这种情况，但切一刀成本几乎为零。
+ */
+function storyText (html) {
+  const txt = strip(html || '')
+  const cut = txt.search(/此外[，,]?\s*挑战/)
+  return (cut > 2 ? txt.slice(0, cut) : txt).trim()
+}
+
 function newMonster (entry, content, opts = {}) {
   const { matIcon = () => '' } = opts
   const base = widget(content, w => w.id === 'monster_base_info')?.data
@@ -440,8 +465,9 @@ function newMonster (entry, content, opts = {}) {
     kind: '原魔',
     name: entry.title,
     stars: 0,
-    // 背景故事放摘要位（立绘下方），不再让顶部堆一大段
-    summary: strip(story.rich_text),
+    // 背景故事挪到左栏图下（模板 wide 用 left，tall 也接在属性面板后面），
+    // 顶部不再堆一大段摘要 —— 右栏 3 行 clamp 本来就截得七零八落
+    summary: '',
     // 图片优先级：nanoka 官方图标（纯色底头部特写，静态图里最清楚）→ 米游社立绘（实机 GIF 首帧，偏灰）
     art: { mode: 'frame', images: [nx?.icon || base.list?.[0]?.image || content.icon].filter(Boolean) },
     // 元素在属性格里已有一份，顶部 chips 不再重复
@@ -462,7 +488,9 @@ function newMonster (entry, content, opts = {}) {
     artSide: true,
     // 面板走 left，竖版拼接和分页都能自动带上
     dropCols,
-    left: '',
+    // 纯文本 + 行数截断：原文里的折叠列表（「异质的树髓一/二/三」）是页面交互组件，
+    // 直接塞进富文本会把左栏撑到 500px 高，右栏下面空一大片
+    left: story.rich_text ? textBlock('背景故事', esc(storyText(story.rich_text)), 'grow') : '',
     right: monsterPanel({ stats: statCells, resist: stats['抗性信息'] || '', resistRows: nx?.resist || [], attackList, where, extraTables }),
     bottom: monsterDrops(drops, dropCols)
   }
@@ -572,22 +600,21 @@ function domain (entry, content, opts = {}) {
 const SET_NAMES = { 1: '一件套', 2: '两件套', 4: '四件套' }
 
 /**
- * 获取途径：原文是「秘境名：掉落条件；另一条件」混在段落里的长文本，
- * 拆成一条条带图标的来源。observation 站的词条卡里有 data-entry-img，正好当图标。
- */
-
-
-
-
-/**
- * 圣遗物底部：部件横排，做成一张通栏卡。
+ * 部位一览（图为主，放底部通栏）：五个部位横向并排，每格 = 方形图标 + 部位名 + 件名。
  *
- * **不再展示「适用角色」**——观测枢那份推荐是编辑维护的，角色加强/新配队之后往往滞后，
- * 摆在卡片上容易误导（用户明确要求去掉）。
+ * 不再套圆盘 —— 观测枢的部件图自带品质底和星级，再垫个渐变量圆环有两层底、
+ * 圆里还空一圈，看着笨重；方图直接铺满格子，跟升级材料的视觉语言一致。
+ * 位置也从主区右侧换到底部通栏：套装效果（文字为主）升到主区占大版面，部位图压下来当配图。
+ * @param {Array} pieces
  */
-function artifactBottom (pieces) {
+function artifactPieces (pieces) {
   if (!pieces.length) return ''
-  const cells = pieces.map(p => `<div class="piece"><div class="piece-slot">${esc(p.slot)}</div><div class="piece-art">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.name)}" referrerpolicy="no-referrer">` : ''}</div><div class="piece-name">${esc(p.name)}</div></div>`).join('')
+  const cells = pieces.map(p => `
+      <div class="piece">
+        <div class="piece-art">${p.img ? `<img src="${esc(p.img)}" alt="${esc(p.name)}" referrerpolicy="no-referrer">` : ''}</div>
+        <span class="piece-slot">${esc(p.slot)}</span>
+        <span class="piece-name">${esc(p.name)}</span>
+      </div>`).join('')
   return `<div class="card block pieces-area"><h2>部位一览</h2><div class="pieces">${cells}</div></div>`
 }
 
@@ -625,18 +652,21 @@ function artifact (entry, content, { pieceArt, matIcon } = {}) {
   return {
     kind: '圣遗物',
     name: entry.title,
-    stars: Math.max(0, ...(rarity.match(/[1-5]/g) || []).map(Number)) || starOf(tag(entry, '星级')),
+    stars: Math.max(0, ...(rarity.match(/[1-5]/g) || []).map(Number)) || maxStarOf(entry, '星级'),
     summary: rarity ? `稀有度：${rarity}` : '',
     art: null,
     chips: [],
     left: '',
+    // 套装效果升到主区（文字为主，看图鉴主要看它），右侧留给它独占整行
     right: rowsBlock('套装效果', sets, 'artifact-effects'),
     hasArtifactEffects: sets.length > 0,
-    // 部件放进 bottom：模板和竖版分页都按这一块整体排
     isArtifact: true,
-    bottom: artifactBottom(pieces),
+    // 部位图退到下方通栏当配图：模板和竖版分页都按这一块整体排
+    bottom: artifactPieces(pieces),
     pieces,
-    mainHeight: 380
+    // 主区高度跟着内容走（标题档案 + 套装效果）；之前写死 380 会让画布固定 960 高，
+    // 套装效果短的时候部位一览上下各空一大条。0 = 交给 layoutCard 量高，够放就 auto
+    mainHeight: 0
   }
 }
 
@@ -644,7 +674,10 @@ const BUILDERS = { 食物: food, 背包: item, 敌人: monster, 秘境: domain, 
 
 /** 按目录分类生成专属卡片数据；opts.dish 指定只看某一道料理；没有对应分类或解析失败返回 null，走通用模板 */
 export function buildCard (entry, content, opts = {}) {
-  const key = Object.keys(BUILDERS).find(k => entry.path.includes(k))
+  // 观测枢根节点下直接挂条目时 path 可能是空数组，这里统一兜一下，
+  // 免得模板/解析层任何一处 .includes 抛错把整条出图链路打断
+  const path = Array.isArray(entry?.path) ? entry.path : []
+  const key = Object.keys(BUILDERS).find(k => path.includes(k))
   if (!key) return null
   const view = BUILDERS[key](entry, content, opts)
   if (!view) return null

@@ -32,12 +32,19 @@ function codeVersion () {
     let files = []
     try {
       files = fs.readdirSync(abs).filter(f => /\.(html|js)$/.test(f)).sort()
-    } catch {}
+    } catch (err) {
+      // 目录不存在或没权限：指纹少算一部分文件，最坏结果是缓存该失效时没失效
+      // （多跑一次渲染而已，不会画错图），但要留痕，否则「改模板不生效」查不出原因
+      logger?.warn?.(`[${pluginName}] 计算代码指纹时读不到目录 ${abs}：${err.message}`)
+    }
     for (const f of files) {
       hash.update(f)
       try {
         hash.update(fs.readFileSync(path.join(abs, f)))
-      } catch {}
+      } catch (err) {
+        // 单个文件读失败时哈希里只留了文件名：该文件的改动不会触发缓存失效
+        logger?.warn?.(`[${pluginName}] 计算代码指纹时读不到 ${f}：${err.message}`)
+      }
     }
   }
   codeSig = hash.digest('hex').slice(0, 12)

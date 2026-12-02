@@ -79,7 +79,19 @@ function render (data) {
  */
 export async function syncVersions (game) {
   const data = {}
-  for (const [dir, label] of Object.entries(SOURCES)) data[label] = await loadCategory(dir)
+  // 5 个分类各要拉 2 个文件，串行就是 10 次往返；它们互不依赖，
+  // 并发后总耗时等于最慢的那一个（弱网下能从十几秒降到两三秒）。
+  // 这里拉的是 GitHub Raw / jsDelivr，不是米游社官方接口，不涉及账号或 IP 风控；
+  // 每天只跑一次、总共 10 个请求，并发量对 CDN 而言可以忽略。
+  // 失败的分类单独记日志、按空表处理，不拖累其他分类。
+  await Promise.all(Object.entries(SOURCES).map(async ([dir, label]) => {
+    try {
+      data[label] = await loadCategory(dir)
+    } catch (err) {
+      logger.warn(`[${pluginName}] 版本表分类「${label}」拉取失败（本次跳过）：${err.message}`)
+      data[label] = {}
+    }
+  }))
 
   const file = versionsFile(game)
   const prev = readYaml(file)
