@@ -73,6 +73,10 @@ const CARD_TALL_H = 1400
  * 一张长卡要量十几次（每个块、每个 put 各一次），光这个空闲等待就是好几秒。
  * 现在同一张 page 反复 setContent(html, 'load')：CSS 是内联的、图片走浏览器缓存，
  * 量出来的高度和 goto 完全一致（同一套 CSS、同一个容器），但省掉了新建页面和空闲等待。
+ *
+ * ⚠ 这张页是**全进程共享**的，而 layoutCard 跑在出图队列之外（见 render.js 的 enqueue
+ * 只包住了 doRender）。两个不同条目并发查询时，A 的 setContent 会把 B 刚注入的内容冲掉，
+ * 量到的高度属于另一张卡，导致分页判断错乱。所以所有对这张页的操作都必须串行走 measureLock。
  */
 let measurePage = null
 async function measurePageOf (rd) {
@@ -85,6 +89,20 @@ async function measurePageOf (rd) {
   measurePage = await rd.browser.newPage()
   await measurePage.setViewport(MEASURE_VIEWPORT)
   return measurePage
+}
+
+/**
+ * 量高互斥锁：用 Promise 链实现，保证同一时刻只有一个量高任务在操作共享页。
+ *
+ * 注意这里是**全局**串行，不是按条目加锁 —— 共享页只有一张，按条目加锁没有意义。
+ * 量高本身很便宜（优化后单次 3~15ms），串行的代价远小于量错高度带来的分页错乱。
+ */
+let measureLock = Promise.resolve()
+function withMeasureLock (fn) {
+  const run = measureLock.then(fn, fn)
+  // 用 catch 兜住，避免一次失败把整条锁链变成 rejected 状态导致后续全部跳过
+  measureLock = run.then(() => {}, () => {})
+  return run
 }
 
 /** 量高失败时把复用的页扔掉，下次重新开一张，别让一张坏页拖垮后面所有卡片 */
@@ -105,23 +123,19 @@ async function dropMeasurePage () {
 async function measureTpl (entry, view, r, tplFile) {
   const rd = await getRenderer()
   if (typeof rd.dealTpl !== 'function') return 0
-  const scale = renderScale()
-  let file
-  try {
-    file = renderTemplateFile(rd, {
-      tplFile,
-      saveId: `measure_${entry.id}`,
-      imgType: 'jpeg',
-      quality: r.quality || 90,
-      multiPage: false,
-      pageGotoParams: { waitUntil: 'load', timeout: r.timeout || 60000 },
-      width: view.width || SIZE.card[0],
-      ...view,
-      pageCfg: pageCfg(r),
-      bodyStyle: scale === 1 ? '' : `transform:scale(${scale});transform-origin:0 0`
-    })
-  } catch { return 0 }
+  // 模板渲染（写盘）在锁外做，可以并发
+  const file = renderMeasureFile(rd, entry, view, r, tplFile)
   if (!file) return 0
+  // 操作共享页必须串行：setContent 会整页替换，两个任务交错时量到的是别人的内容
+  return withMeasureLock(() => injectAndMeasure(rd, file, r))
+}
+
+/**
+ * 锁内实际干活的部分：把已落盘的 html 灌进共享页并量高。
+ * 单独抽出来是因为 cheapMeasurer 在**持锁状态下**也需要重新灌一次页面，
+ * 如果它直接调 measureTpl 就会二次申请同一把锁、永久挂死。
+ */
+async function injectAndMeasure (rd, file, r) {
   const page = await measurePageOf(rd)
   if (!page) return 0
   try {
@@ -138,6 +152,25 @@ async function measureTpl (entry, view, r, tplFile) {
   }
 }
 
+/** 把一份 view 渲染成临时文件（不碰共享页），供锁内注入使用 */
+function renderMeasureFile (rd, entry, view, r, tplFile) {
+  const scale = renderScale()
+  try {
+    return renderTemplateFile(rd, {
+      tplFile,
+      saveId: `measure_${entry.id}`,
+      imgType: 'jpeg',
+      quality: r.quality || 90,
+      multiPage: false,
+      pageGotoParams: { waitUntil: 'load', timeout: r.timeout || 60000 },
+      width: view.width || SIZE.card[0],
+      ...view,
+      pageCfg: pageCfg(r),
+      bodyStyle: scale === 1 ? '' : `transform:scale(${scale});transform-origin:0 0`
+    })
+  } catch { return null }
+}
+
 /**
  * 便宜量高：先把「某一份 pages 内容」渲染成 HTML 并注入复用的量高页，
  * 之后同一张卡的所有试探都只替换 `.page` 节点，不再走模板引擎、不再写盘。
@@ -146,41 +179,57 @@ async function measureTpl (entry, view, r, tplFile) {
  * 把其中 `.page` 的外壳留作样板；后续每次只换内层 HTML。
  * 返回一个 measure(html) 函数，量不出来抛错由调用方兜底。
  *
- * 注意：这里**不缓存 page 引用** —— measureTpl 量高失败时会 dropMeasurePage()
- * 把页关掉，缓存下来的引用立刻变成死对象，后续每次 evaluate 都会抛
- * "Target closed"。所以每次调用时重新 measurePageOf()，它内部本来就有存活检查。
+ * 注意两点：
+ * 1. **不缓存 page 引用** —— measureTpl 量高失败时会 dropMeasurePage() 把页关掉，
+ *    缓存下来的引用立刻变成死对象，后续 evaluate 会抛 "Target closed"。
+ *    所以每次调用时重新 measurePageOf()，它内部本来就有存活检查。
+ * 2. **依赖页面上已注入的样式** —— 这是比"内容被覆盖"更隐蔽的问题：
+ *    如果期间有别的条目走了 measureTpl 的 setContent，整页样式会被换成它那套，
+ *    虽然结构还在，但换 `.page` 量出来的高度已不可信。
+ *    因此每次替换前都用 epoch 校验页面还是不是自己注入的那一版，不是就重新灌一次。
  */
+let pageEpoch = 0
 async function cheapMeasurer (entry, view, r) {
   const rd = await getRenderer()
   if (typeof rd.dealTpl !== 'function') return null
   // 首帧：用一个空 pages 占位，只为把样式和脚本灌进页面
   const first = await measureTpl(entry, { ...view, pages: [{ part: 1, head: '', html: '' }] }, r, CTPL)
   if (!first) return null
+  const myEpoch = ++pageEpoch
 
   return async function measureHtml (html) {
-    const page = await measurePageOf(rd)
-    if (!page) return 0
-    try {
-      const h = await page.evaluate(body => {
-        const box = document.getElementById('container')
-        if (!box) return 0
-        // 保留 footer 等外壳，只换中间的 .page 序列
-        box.querySelectorAll('.page').forEach(n => n.remove())
-        const holder = document.createElement('div')
-        holder.className = 'page'
-        holder.setAttribute('data-part', '1')
-        holder.innerHTML = body
-        const foot = box.querySelector('.foot')
-        if (foot) box.insertBefore(holder, foot)
-        else box.appendChild(holder)
-        return Math.ceil(box.getBoundingClientRect().height)
-      }, html)
-      return h || 0
-    } catch {
-      // 页面坏了：扔掉，让下一次重新开一张，本次按未知处理
-      await dropMeasurePage()
-      return 0
-    }
+    return withMeasureLock(async () => {
+      // 页面已被别的任务重灌过：重新灌一遍自己的样式，否则量出来的高度没有意义。
+      // 这里必须调 injectAndMeasure（已经在锁内，直接干活），不能调 measureTpl —— 那会二次申请同一把锁、永久挂死
+      if (pageEpoch !== myEpoch) {
+        const file = renderMeasureFile(rd, entry, { ...view, pages: [{ part: 1, head: '', html: '' }] }, r, CTPL)
+        if (!file || !await injectAndMeasure(rd, file, r)) return 0
+        pageEpoch = ++pageEpoch
+      }
+      const page = await measurePageOf(rd)
+      if (!page) return 0
+      try {
+        const h = await page.evaluate(body => {
+          const box = document.getElementById('container')
+          if (!box) return 0
+          // 保留 footer 等外壳，只换中间的 .page 序列
+          box.querySelectorAll('.page').forEach(n => n.remove())
+          const holder = document.createElement('div')
+          holder.className = 'page'
+          holder.setAttribute('data-part', '1')
+          holder.innerHTML = body
+          const foot = box.querySelector('.foot')
+          if (foot) box.insertBefore(holder, foot)
+          else box.appendChild(holder)
+          return Math.ceil(box.getBoundingClientRect().height)
+        }, html)
+        return h || 0
+      } catch {
+        // 页面坏了：扔掉，让下一次重新开一张，本次按未知处理
+        await dropMeasurePage()
+        return 0
+      }
+    })
   }
 }
 
