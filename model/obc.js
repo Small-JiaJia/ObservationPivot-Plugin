@@ -149,7 +149,10 @@ export class ObcSource {
     this.index = null
     this.indexAt = 0
     this.indexJob = null
+    this.indexForceJob = null
     this.indexFail = null
+    /** 进行中的详情请求：id+force+bulk → Promise，用于合并同一条目的并发查询 */
+    this.detailJobs = new Map()
     this.onRefresh = null
     this.dishes = null
     this.dishJob = null
@@ -182,7 +185,14 @@ export class ObcSource {
     if (wait > 0) throw new Error(`接口熔断中，${Math.ceil(wait / 1000)} 秒后再试`)
     // 节流排队只针对批量预取：用户查一次通常只有 1~2 个请求，
     // 再排队 400ms 纯属给正常查询添堵
-    if (opts.bulk) await throttleGate()
+    if (opts.bulk) {
+      await throttleGate()
+      // 排队等待期间可能已经有别的请求踩到限流并开启熔断 ——
+      // 这些请求早就拿到了自己的发送时隙，睡醒后必须重新检查一次，
+      // 否则会在熔断期内照样发出去，等于熔断对排队中的请求完全失效
+      const wait2 = breakerRemain()
+      if (wait2 > 0) throw new Error(`接口熔断中，${Math.ceil(wait2 / 1000)} 秒后再试`)
+    }
 
     let lastErr
     for (let i = 0; i < 2; i++) {
@@ -273,8 +283,23 @@ export class ObcSource {
     if (!force && !this.index && this.indexFail && Date.now() - this.indexFail.at < 300000) throw this.indexFail.err
     if (!this.indexJob) {
       this.indexJob = this.loadIndex(force, ttl).finally(() => { this.indexJob = null })
+      return this.indexJob
     }
-    return this.indexJob
+    // 已经有一个目录任务在跑。普通请求直接搭车没问题（要的就是同一份结果），
+    // 但 force=true 必须真正重新拉一次 —— 以前这里不管 force 都返回同一个任务，
+    // 于是「强制刷新」在并发场景下可能只是复用了别人发起的普通缓存读取，
+    // 用户以为刷新了、其实拿到的是旧目录。
+    if (!force) return this.indexJob
+    // 多个并发的强制刷新共用一个后续任务，别各自再拉一遍
+    if (this.indexForceJob) return this.indexForceJob
+    const running = this.indexJob
+    const forced = running.catch(() => {}).then(() => {
+      if (this.indexForceJob) return this.indexForceJob
+      const job = this.loadIndex(true, ttl).finally(() => { if (this.indexForceJob === job) this.indexForceJob = null })
+      this.indexForceJob = job
+      return job
+    })
+    return forced
   }
 
   async loadIndex (force, ttl) {
@@ -326,15 +351,27 @@ export class ObcSource {
     const file = path.join(this.dir, 'detail', `${id}.json`)
     const cache = this.readCache(file, ttl)
     if (!force && cache?.fresh && cache.data?.ver === DETAIL_VERSION) return cache.data
-    try {
-      const content = { ...await this.fetchDetail(id, opts), ver: DETAIL_VERSION }
-      this.writeCache(file, content)
-      return content
-    } catch (err) {
-      if (!cache?.data) throw err
-      logger.warn(`[${pluginName}] 详情 ${id} 拉取失败，先用本地缓存：${err.message}`)
-      return cache.data
-    }
+
+    // 同一条目并发请求合并：多个群同时查神里绫华时，以前会各自打一次接口。
+    // 常规查询不走 bulk 节流，几个并发就是几个瞬时请求，很容易在热门条目上形成尖峰。
+    // 键里带上 force 和 bulk —— 强制刷新要拿新数据，不能搭普通请求的车。
+    const key = `${id}:${force ? 1 : 0}:${opts.bulk ? 1 : 0}`
+    const running = this.detailJobs.get(key)
+    if (running) return running
+
+    const job = (async () => {
+      try {
+        const content = { ...await this.fetchDetail(id, opts), ver: DETAIL_VERSION }
+        this.writeCache(file, content)
+        return content
+      } catch (err) {
+        if (!cache?.data) throw err
+        logger.warn(`[${pluginName}] 详情 ${id} 拉取失败，先用本地缓存：${err.message}`)
+        return cache.data
+      }
+    })().finally(() => this.detailJobs.delete(key))
+    this.detailJobs.set(key, job)
+    return job
   }
 
   /**

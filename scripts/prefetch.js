@@ -54,21 +54,28 @@ async function main () {
     const started = Date.now()
     try {
       const before = Date.now()
-      await source.getDetail(entry.id, force)
+      // 必须带 bulk：走数据源的全局节流（串行排队 + 被限流时自动退避/熔断）。
+      // 以前这里不传 opts，等于绕过了整套限速保护，只靠下面那句 120ms 硬等待，
+      // 比正常请求的基准间隔还激进 —— 批量抓几百条时很容易把接口打急。
+      await source.getDetail(entry.id, force, { bulk: true })
       // getDetail 命中缓存时几乎不耗时，用这个粗略区分「新抓」和「跳过」
       if (!force && Date.now() - before < 50) skip++
       else ok++
     } catch (err) {
       fail++
       failed.push({ id: entry.id, title: entry.title, err: err.message })
+      // 熔断说明已经打到风控线上了，继续跑只会刷一屏失败，直接停
+      if (/熔断中/.test(err.message)) {
+        console.log('\n接口已进入冷却，脚本提前结束。稍后重新运行会从断点继续（已抓的都有缓存）。')
+        break
+      }
     }
     if ((i + 1) % 20 === 0 || i + 1 === total) {
       const used = (Date.now() - t0) / 1000
       const eta = i + 1 < total ? (used / (i + 1)) * (total - i - 1) : 0
       console.log(`${String(i + 1).padStart(4)}/${total}  ${used.toFixed(0)}s  本次 ${(Date.now() - started)}ms  剩余约 ${moment.duration(eta, 'seconds').humanize()}`)
     }
-    // 温和限速，别把接口打急
-    await new Promise(r => setTimeout(r, 120))
+    // 间隔已经由 getDetail 的 bulk 节流控制，这里不再额外等待 —— 两层叠加只会把全量预抓拖到几小时
   }
 
   console.log(`\n完成：新抓 ${ok}，缓存命中 ${skip}，失败 ${fail}，用时 ${((Date.now() - t0) / 60000).toFixed(1)} 分钟`)
