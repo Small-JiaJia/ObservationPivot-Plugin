@@ -2,6 +2,15 @@
 
 Yunzai-Bot 原神图鉴插件。读取米游社观测枢数据，生成角色、武器、圣遗物、食物、敌人等图鉴卡片。
 
+项目仅供学习交流使用，严禁用于任何商业用途和非法行为。
+
+## 先看这里：
+> 本插件由 AI 辅助编写，不保证所有 Yunzai 版本 100% 能用，遇到问题自己喂 AI 帮你解决。
+
+## 注意
+
+部分图源需要“[miao-plugin插件](https://github.com/yoimiya-kokomi/miao-plugin)”本地支持，如果没有那就从观测枢获取。
+
 ## 安装
 
 推荐使用 Git 安装，方便后续升级。在 BOT 根目录打开终端，运行以下命令：
@@ -14,7 +23,7 @@ Yunzai-Bot 原神图鉴插件。读取米游社观测枢数据，生成角色、
 
 | 指令 | 用途 |
 | --- | --- |
-| `#刻晴图鉴` / `#图鉴护摩之杖` | 查询角色、武器等条目，支持别名和模糊匹配 |
+| `#绫华图鉴` / `#图鉴雾切` | 查询角色、武器等条目，支持别名和模糊匹配 |
 | `#图鉴分类` | 查看当前收录的分类 |
 | `#图鉴帮助` | 查看完整指令和配置状态 |
 | `#图鉴更新` | 刷新观测枢目录和版本数据（主人） |
@@ -39,6 +48,7 @@ Yunzai-Bot 原神图鉴插件。读取米游社观测枢数据，生成角色、
   - 该项目基于 [Ctrlcvs 的 xiaoyao-cvs-plugin](https://github.com/Ctrlcvs/xiaoyao-cvs-plugin)，并致谢二改作者 [qsyhh](https://gitee.com/qsyhh/xiaoyao-cvs-plugin)。
 - **素材与数据**
   - 别名和本地素材参考 [miao-plugin](https://github.com/yoimiya-kokomi/miao-plugin)。版本数据来自 [genshin-db](https://github.com/theBowja/genshin-db)，游戏资料版权归米哈游所有。
+
 ### Ciallo～(∠・ω< )⌒☆
 * 如果你觉得本插件还行，不妨请留下一个免费的star吧，你的支持是我们前进的最大动力
 * 有新的想法可以在issue中提出来改进这个插件
