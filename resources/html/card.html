@@ -57,8 +57,7 @@
     --plate-c: #FFFFFF;
     --art-shadow: drop-shadow(0 10px 16px rgba(40, 30, 20, .28));
 
-    /* 圣遗物部件圆盘 */
-    --piece-bg: radial-gradient(circle, #FAF6EE 0 58%, #EFE6D5 59% 62%, transparent 63%);
+    /* 圣遗物部件图投影（圆盘底早已去掉，只留一层淡影把图托起来） */
     --piece-shadow: drop-shadow(0 6px 8px rgba(40, 30, 20, .25));
 
     /* 带框立绘（地图/秘境图） */
@@ -104,7 +103,6 @@
     --art-shadow: drop-shadow(0 10px 16px rgba(60, 120, 165, .26));
     /* 蓝白主题：法阵盘上叠一层淡蓝徽章水印，盘面才不像一个大空圆 */
 
-    --piece-bg: radial-gradient(circle, #F7FCFF 0 58%, #DCEEFA 59% 62%, transparent 63%);
     --piece-shadow: drop-shadow(0 6px 8px rgba(60, 120, 165, .22));
 
     --pic-bd: 2px solid rgba(96, 156, 202, .62);
@@ -172,30 +170,54 @@
   html[data-mode="wide"] .main > .left > .block:last-child > .tags,
   html[data-mode="wide"] .main > .right > .block:last-child > .tags { flex: 1 1 auto; align-content: center; }
   html[data-mode="wide"] .foot { margin-top: 0; }
-  /* 圣遗物横版：套装效果与标题并列，部件卡占满下方通栏 */
-  html[data-mode="wide"] .main.artifact ~ .bottom { flex: 1 1 auto; min-height: 0; margin-top: 0; }
-  html[data-mode="wide"] .main.artifact ~ .bottom > .block { flex: 1 1 auto; justify-content: center; padding: 20px 24px; }
+  /* 圣遗物横版：套装效果与标题并列，部位一览占下方通栏。
+     面板高度跟着零件走 —— 硬撑到 960 只会在标题和图之间留一条空带 */
+  html[data-mode="wide"] .main.artifact ~ .bottom { flex: none; min-height: 0; margin-top: 0; }
+  html[data-mode="wide"] .main.artifact ~ .bottom > .block { flex: none; justify-content: flex-start; padding: 18px 24px 14px; }
 
-  /* ── 原魔横版：左立绘 + 右属性面板，底部掉落通栏 ── */
-  /* 左栏收窄：nanoka 图标是方图，框太宽会让图标上下留白 */
-  html[data-mode="wide"] .main.monster { grid-template-columns: 360px minmax(0, 1fr); grid-template-rows: auto; flex: none; gap: 14px 26px; }
-  /* 立绘铺满左列：图片按比例铺开，下方不留空 */
-  html[data-mode="wide"] .main.monster > .art { grid-column: 1; grid-row: 1; height: auto; align-self: stretch; display: flex; }
-  html[data-mode="wide"] .main.monster > .art .frame-pic { flex: 1; height: 100%; }
+  /* ── 原魔横版：左列「立绘 + 背景故事」，右属性面板，底部掉落通栏 ──
+     原来左列只有一张 360 宽的方图，右栏属性面板却有 660 高，图上下各空 150px。
+     现在左列加宽到 420，背景故事从右栏标题下挪到图下方 —— 两边高度自然咬合，
+     故事也有了正常行宽（右栏顶部那 3 行 clamp 本来就装不下） */
+  html[data-mode="wide"] .main.monster { grid-template-columns: 420px minmax(0, 1fr); grid-template-rows: auto 1fr; flex: none; gap: 14px 26px; }
+  /* 立绘：方图按列宽铺开，高度跟着图走，不再 stretch 到整列高 */
+  html[data-mode="wide"] .main.monster > .art { grid-column: 1; grid-row: 1; height: auto; align-self: start; display: flex; }
+  html[data-mode="wide"] .main.monster > .art .frame-pic { flex: 1; }
   /* 原魔立绘：nanoka 图标是方图，用 contain 完整显示（cover 会把头部冠饰切掉） */
-  /* 图标用 aspect-ratio 锁正方形，按框的短边缩放，保证永远是完整方图不裁切 */
-  /* 图标按框宽铺满（方图，高度自然等于宽度），垂直居中 */
   html[data-mode="wide"] .main.monster > .art .frame-img { width: 100%; height: auto; max-height: 100%; object-fit: contain; flex: 0 0 auto; }
   /* 图标是纯色底的方图，加个内边距让它在框里居中，不至于贴边 */
   html[data-mode="wide"] .main.monster > .art .frame-pic { padding: 8px; align-items: center; justify-content: center; overflow: hidden; }
   html[data-mode="wide"] .main.monster > .art { background: var(--icon-bg); }
+  /* 背景故事：接在图下，占满左列剩下的高度 */
+  html[data-mode="wide"] .main.monster > .left { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; min-width: 0; }
+  /* 故事短的怪（门扉只有 3 行）也要撑到接近右栏高度，否则左列下面会空一截；
+     故事长的（多托雷 9 行 ≈ 240px）本来就超过这个下限，不受影响 */
+  html[data-mode="wide"] .main.monster > .left > .block { flex: 1 1 auto; display: flex; flex-direction: column; padding: 14px 18px 16px; min-height: 200px; }
+  /* 背景故事正文：原文是整段富文本（含「异质的树髓一/二/三」的超长描述），
+     不加限制竖版能摊到 3600px 高。竖版留 14 行，横版按左列空间再收到 9 行 */
+  html[data-mode="tall"] .main.monster > .left .rich {
+    font-size: 13.5px; line-height: 1.75; color: var(--ink-soft);
+    display: -webkit-box; -webkit-line-clamp: 14; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  /* 竖版立绘不要铺满 760 宽：nanoka 图标只有 256，放太大人像发虚 */
+  html[data-mode="tall"] .main.monster > .art .frame-pic { max-width: 420px; margin: 0 auto; }
+  /* 故事只留 9 行：左列总高要跟右栏（属性 + 抗性 + 攻击方式 + 出没）咬合，
+     再多就会把主区顶高，右栏下面反而空出一大片 */
+  html[data-mode="wide"] .main.monster > .left .rich {
+    flex: 1 1 auto; min-height: 0; overflow: hidden; font-size: 13.5px; line-height: 1.75; color: var(--ink-soft);
+    display: -webkit-box; -webkit-line-clamp: 9; -webkit-box-orient: vertical;
+  }
+  html[data-mode="wide"] .main.monster > .left .rich p { margin: 0 0 .6em; }
+  html[data-mode="wide"] .main.monster > .left .rich p:last-child { margin-bottom: 0; }
   html[data-mode="wide"] .main.monster .mstat-cell { padding: 7px 12px; gap: 2px; }
   html[data-mode="wide"] .main.monster .mstat-v { font-size: 15.5px; }
   html[data-mode="wide"] .main.monster .resist-text { font-size: 13.5px; line-height: 1.65; }
   html[data-mode="wide"] .main.monster .right > .card.block { padding: 10px 20px 10px; }
   html[data-mode="wide"] .main.monster .block h2 { margin-bottom: 7px; font-size: 18px; }
-  html[data-mode="wide"] .main.monster > .left { display: none; }
-  html[data-mode="wide"] .main.monster > .right { grid-column: 2; grid-row: 1; }
+  html[data-mode="wide"] .main.monster > .right { grid-column: 2; grid-row: 1 / span 2; }
+  /* 出没贴到面板底部：左列（图 + 故事）通常比右栏高一点，
+     多出来的空白沉在「攻击方式」和「出没」之间，比吊在面板下方好看 */
+  html[data-mode="wide"] .main.monster > .right .where { margin-top: auto; }
   html[data-mode="wide"] .main.monster ~ .bottom { flex: none; margin-top: 0; }
   html[data-mode="wide"] .main.monster ~ .bottom > .block { flex: none; }
 
@@ -204,39 +226,95 @@
   html[data-mode="wide"] .main.artifact > .art,
   html[data-mode="wide"] .main.artifact > .left { display: none; }
   html[data-mode="wide"] .main.artifact > .right { grid-column: 1; grid-row: 1; }
+  /* 没有套装效果时标题单独占一行会出现一大片空框：把主区收成标题本来的高度 */
+  html[data-mode="wide"] .main.artifact:not(.artifact-has-effects) { flex: none; }
+  /* 套装效果现在是主内容（图鉴主要看文字），不再跟标题挤成左右两栏：
+     标题在上、套装效果铺满整行，正文行宽从 ~500px 提到 ~1100px，
+     长句不再折成 8 行，面板反而更矮、更好读。 */
   html[data-mode="wide"] .main.artifact.artifact-has-effects .right {
-    display: grid; grid-template-columns: minmax(300px, .9fr) minmax(0, 1.1fr);
-    align-items: stretch; gap: 14px;
+    display: flex; flex-direction: column; align-items: stretch; gap: 10px;
   }
-  html[data-mode="wide"] .main.artifact .title { font-size: 34px; }
-  html[data-mode="wide"] .main.artifact .head { justify-content: center; padding: 20px 24px;
-    border: 1px solid var(--line); border-radius: 10px; background: linear-gradient(135deg, var(--card), var(--name-bg)); }
-  html[data-mode="wide"] .main.artifact .meta { gap: 14px; }
-  html[data-mode="wide"] .main.artifact .stars svg { width: 30px; height: 30px; }
-  html[data-mode="wide"] .main.artifact .artifact-effects { padding: 16px 18px; }
+  /* 套装效果面板吃掉剩余高度，标题按内容高 */
+  html[data-mode="wide"] .main.artifact .artifact-effects { flex: 1 1 auto; }
+  /* 套装效果正文：面板左右各留 26px，行宽自然落在 ~1000px。
+     不再卡 860px 硬上限 —— 那会在右侧留一条明显的白，看着像没排满。 */
+  html[data-mode="wide"] .main.artifact .artifact-effects > .fit,
+  html[data-mode="wide"] .main.artifact .artifact-effects { padding-left: 26px; padding-right: 26px; }
+  /* 标题档案：跟武器卡同一套语言 —— 最上面一条「类型 + 细线 + 来源」的报头，
+     下面才是大名字，星级跟在名字后面，稀有度另起一行。
+     不用「书名号 + 类型前缀」那种一行塞满的写法：名字能放大，报头也不抢视线 */
+  html[data-mode="wide"] .main.artifact .head {
+    position: relative; justify-content: center; align-items: stretch; gap: 12px; min-width: 0;
+    padding: 16px 26px 18px 22px; border: 0; border-radius: 0; background: transparent;
+  }
+  /* 报头：类型做成小圆牌，中间一道渐隐细线，右端是来源 */
+  html[data-mode="wide"] .main.artifact .crumb { display: flex; align-items: center; gap: 12px; width: 100%; }
+  html[data-mode="wide"] .main.artifact .type {
+    flex: none; display: inline-flex; align-items: center; min-height: 22px; padding: 0 11px;
+    border: 1px solid var(--line-deep); border-radius: 999px; background: var(--card);
+    font-size: 11.5px; letter-spacing: 3px; text-indent: 3px; color: var(--brown);
+  }
+  html[data-mode="wide"] .main.artifact .crumb .line { flex: 1; height: 1px;
+    background: linear-gradient(90deg, var(--line), transparent); }
+  html[data-mode="wide"] .main.artifact .crumb .brand { flex: none; margin: 0; font-size: 11px;
+    letter-spacing: 2px; color: var(--faint); opacity: .9; }
+  /* 名字 + 星级同一基线上排开；名字太长就把星级折到下一行，不会互相压 */
+  html[data-mode="wide"] .main.artifact .identity {
+    display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 16px; min-width: 0;
+  }
+  html[data-mode="wide"] .main.artifact .title {
+    margin: 0; min-width: 0; flex: 0 1 auto; font-family: "HYWH", var(--sans);
+    font-size: 42px; font-weight: 400; letter-spacing: 1px; line-height: 1.2;
+    color: var(--head); text-shadow: 0 1px 0 rgba(255, 255, 255, .7);
+    overflow-wrap: anywhere; word-break: keep-all;
+  }
+  html[data-mode="wide"] .main.artifact .identity .stars { gap: 3px; align-self: center; }
+  html[data-mode="wide"] .main.artifact .identity .stars svg { width: 23px; height: 23px; }
+  /* 稀有度说明单独一行，紧跟名字。
+     通用 .summary 是 flex:1，放在竖排里会把整行撑高、把上面两条推歪 —— 这里必须 flex:none */
+  html[data-mode="wide"] .main.artifact .head > .summary {
+    flex: none; margin: 0; font-size: 13px; letter-spacing: .5px; color: var(--faint);
+    -webkit-line-clamp: 1;
+  }
+  html[data-mode="wide"] .main.artifact .stats { gap: 8px; padding: 2px 0 0; }
+  html[data-mode="wide"] .main.artifact .artifact-effects { padding: 16px 20px 12px; }
 
-  /* 套装效果拆成独立面板，横版并排方便比较，竖版改回单列阅读 */
+  /* 套装效果：不再给每一条套个圆角盒子（盒里再套标签，层层嵌套很碎），
+     改成属性表式的两栏行 —— 左边「两件套」竖线起头，右边接正文，行间一条虚线 */
+  /* 内容在面板里垂直居中：短套装（两件套+四件套各一行）时不会全堆在顶部、
+     下面空出一大片；长套装本来就把面板撑满，居中与否没差别 */
   .artifact-effects > .fit {
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-    flex: 1 1 auto; align-content: center; gap: 10px;
+    display: flex; flex-direction: column; flex: 1 1 auto; justify-content: center; gap: 0;
   }
   .artifact-effects .row {
-    display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
-    min-width: 0; margin: 0; padding: 13px 14px;
-    border: 1px solid var(--line); border-radius: 9px; background: var(--slot-bg);
+    display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: start; gap: 12px;
+    min-width: 0; margin: 0; padding: 11px 2px 11px 0;
+    border: 0; border-radius: 0; background: none;
   }
-  .artifact-effects .row + .row { border-top: 1px solid var(--line); }
+  .artifact-effects .row + .row { border-top: 1px dashed var(--line); }
+  /* 件数：左侧一小段竖线起头，比胶囊更像档案里的栏目名。
+     字号跟正文同级稍小一点 —— 只是标注，不再压到 13.5px 显得像脚注 */
   .artifact-effects .row-k {
-    min-width: 0; padding: 3px 10px; border-radius: 999px;
-    background: var(--card); font-size: 13px; line-height: 1.4; letter-spacing: .3px;
+    position: relative; min-width: 0; padding: 2px 0 2px 12px;
+    font-size: 15px; line-height: 1.6; letter-spacing: 1.5px; color: var(--brown);
   }
-  .artifact-effects .row-v { font-size: 14px; line-height: 1.7; }
+  .artifact-effects .row-k::before {
+    content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 2px;
+    border-radius: 2px; background: var(--line-deep);
+  }
+  /* 正文是这张卡的核心信息（图鉴主要看套装效果怎么触发、加什么），
+     字号从 14.5 提到 17px、行距 1.85，长句的节奏更接近正文字号而不是注释 */
+  .artifact-effects .row-v { font-size: 17px; line-height: 1.85; color: var(--ink); }
 
   .head { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 
-  /* 横版画布：固定 1280×800，内容不够时由两侧末卡吸收剩余高度 */
+  /* 横版画布：内容装得下时 height 为 auto（画布跟着内容长），装不下走竖版。
+     wideH 可能是数字（固定画布）也可能是字符串 'auto'（自适应），
+     所以这里不能直接拼 px —— 拼了会生成 `height: autopx` 这种非法值，
+     浏览器直接忽略该声明，元素退回默认 auto，等于「碰巧能用」，但一旦哪天
+     min-height 顶上去就会和预期不符。改成整条声明按需输出。 */
   html[data-mode="wide"] #container {
-    width: {{width}}px; height: {{wideH}}px; min-height: 560px; padding: 30px 44px 16px;
+    width: {{width}}px; {{if wideH === 'auto'}}height: auto;{{else}}height: {{wideH}}px;{{/if}} min-height: 560px; padding: 30px 44px 16px;
     display: flex; flex-direction: column; gap: 14px;
   }
   html[data-mode="tall"] #container {
@@ -250,6 +328,7 @@
   html[data-mode="tall"] .main > .left { grid-column: 1; grid-row: 3; }
   html[data-mode="tall"] .main > .art { height: 300px; }
   html[data-mode="tall"] .art.mode-frame { height: auto; }
+  html[data-mode="tall"] .art.mode-plate { height: auto; }
   html[data-mode="tall"] .page { display: flex; flex-direction: column; gap: 14px; }
   /* 竖版竖版分页时，每页内也是同一种排法 */
   .page > .main { display: contents; }
@@ -261,6 +340,24 @@
   .art.mode-frame { height: auto; padding: 2px; }
   .art.mode-frame .frame-pic { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 10px; border: var(--pic-bd); background: var(--pic-bg); box-shadow: var(--pic-in); overflow: hidden; }
   .frame-img { display: block; width: 100%; min-height: 0; flex: 0 1 auto; object-fit: contain; border-radius: 6px; }
+
+  /* ── 食物图版：不套框，只托一层投影 ────────────────────────────
+     料理图标本身已经是「方形品质底 + 底部星级」的完整图版，再套一圈方框，
+     框和图的圆角对不上（图片自带圆角，四角会露出框底色），看着就是「没贴住」；
+     套圆盘更糟：方的四个角直接顶到圆边。
+     所以这里不画框，让图按自己的比例完整铺开，只用一层柔和投影托起来，
+     跟圣遗物「部位一览」一样 —— 靠留白和投影分层次，不靠边框。 */
+  .art.mode-plate { height: auto; padding: 0; }
+  .plate {
+    position: relative; width: 100%; max-width: 420px; margin: 0 auto 4px;
+    aspect-ratio: 1 / 1; display: flex; align-items: center; justify-content: center;
+  }
+  /* 图标自带圆角（半径约为边长的 8%），这里按同比例给一层裁切，
+     边缘不会出现「图一个圆角、框另一个圆角」的双弧线 */
+  .plate-img {
+    display: block; width: 100%; height: 100%; border-radius: 5%;
+    object-fit: contain; filter: var(--plate-shadow, drop-shadow(0 9px 18px rgba(40, 60, 90, .2)));
+  }
 
   /* ── 原魔：属性条 / 抗性 / 攻击方式 / 掉落，数据面板式 ── */
   .mstat { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: 10px; }
@@ -328,8 +425,13 @@
   .dossier-sub::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
   /* 特色料理：按数量均分整行（2 个各半、3 个各三分之一），图标稍大一档 */
   .dish-grid { display: grid; grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr)); gap: 10px 12px; }
-  .dish-item { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 8px 6px; border-radius: 8px; background: var(--slot-bg); }
-  .dish-item .tile { width: 62px; height: 62px; }
+  /* 不再给每格垫 --slot-bg 色块：图标本身是透明原图，垫一块浅蓝底就成了「挂在方框里的小贴纸」，
+     跟左侧主图（无框、只有投影）不是一套语言 */
+  .dish-item { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 8px 6px; border-radius: 8px; background: none; }
+  /* 特色料理小图：跟左侧主图统一 —— 透明原图不套品质底色，只留一层柔和投影；
+     回落到观测枢合成图时，图本身自带品质底，去掉容器底色也不会显得两层框 */
+  .dish-item .tile { width: 62px; height: 62px; background: transparent; box-shadow: none; }
+  .dish-item .tile img { object-fit: contain; filter: drop-shadow(0 3px 7px rgba(40, 60, 90, .22)); }
   .dish-item .icon-name { font-size: 12px; text-align: center; line-height: 1.4; color: var(--ink-soft); }
 
   .recipe { display: flex; flex-direction: column; justify-content: center; }
@@ -345,51 +447,51 @@
   .mat-item .tile { width: 60px; height: 60px; }
   .mat-item .icon-name { font-size: 12px; text-align: center; line-height: 1.4; color: var(--ink-soft); }
 
-  /* 圣遗物部位：先读部位标签，再看图标与名称；卡片自动换行并居中 */
-  .pieces-area { display: flex; flex-direction: column; gap: 14px; justify-content: center; }
-  .pieces-area > h2 { flex: none; margin-bottom: 0; }
-
-  /* 底部整行：圣遗物部件 */
+  /* 底部整行：圣遗物部件 / 原魔掉落 */
   .bottom { position: relative; flex: none; display: flex; flex-direction: column; gap: 18px; margin-top: 18px; }
-  .pieces { display: flex; flex-wrap: wrap; justify-content: center; align-content: center; gap: 14px; }
+
+  /* 圣遗物部位：图录式条文 —— 不再一件一张厚卡片、也不垫圆盘，
+     图在上、通栏界栏在中间、部位名在下，像图鉴翻到「器物谱」那一页。
+     每栏 flex 均分但封顶 232px：件数少时整组居中，画布变宽也不会摊成孤岛 */
+  .pieces-area { display: flex; flex-direction: column; gap: 8px; justify-content: flex-start; }
+  .pieces-area > h2 { flex: none; margin-bottom: 0; }
+  .pieces-area > .pieces { flex: 0 0 auto; }
+
+  /* 一行五栏，均分且**封顶**：件数少或画布更宽时不让格子继续摊开，
+     整组始终居中 —— 三件不会散成三个孤岛，五件也不会挤成一条 */
+  .pieces { display: flex; justify-content: center; align-items: flex-start; }
   .piece {
-    display: flex; flex: 1 1 174px; flex-direction: column; align-items: center;
-    min-width: 0; max-width: 220px; padding: 13px 12px 12px;
-    border: 1px solid var(--line); border-radius: 10px;
-    background: linear-gradient(180deg, var(--slot-bg), var(--card) 58%); text-align: center;
+    position: relative; display: flex; flex-direction: column; align-items: center;
+    flex: 1 1 0; min-width: 0; max-width: 232px; padding: 4px 16px 6px;
   }
-  /* 部件圆台：外圈渐变环 + 内圈浅底，模仿原神圣遗物图标的光环 */
-  .piece-art { position: relative; width: 150px; height: 150px; flex: none; margin: 12px auto 0; border-radius: 50%;
-    background: var(--piece-bg); display: flex; align-items: center; justify-content: center; }
-  .piece-art::before { content: ""; position: absolute; inset: -3px; border-radius: 50%;
-    background: conic-gradient(from 200deg, var(--ring-1), var(--ring-2), var(--ring-1), var(--ring-2), var(--ring-1));
-    -webkit-mask: radial-gradient(circle, transparent 0 calc(50% - 3px), #000 calc(50% - 2px));
-            mask: radial-gradient(circle, transparent 0 calc(50% - 3px), #000 calc(50% - 2px));
-    opacity: .42; }
-  /* 四角小星芒，原神里品质框的常见装饰 */
-  .piece-art::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
-    background: radial-gradient(circle at 50% 3%, var(--ring-2) 0 1.5px, transparent 2.5px),
-                radial-gradient(circle at 50% 97%, var(--ring-2) 0 1.5px, transparent 2.5px),
-                radial-gradient(circle at 3% 50%, var(--ring-2) 0 1.5px, transparent 2.5px),
-                radial-gradient(circle at 97% 50%, var(--ring-2) 0 1.5px, transparent 2.5px);
-    opacity: .55; }
-  .piece-art img { width: 82%; height: 82%; object-fit: contain; filter: var(--piece-shadow); }
-  .piece-name {
-    display: flex; align-items: center; justify-content: center; min-height: 2.8em;
-    margin: 8px 0 0; padding: 0 2px; font-family: "HYWH", var(--sans);
-    font-size: 16px; font-weight: 400; color: var(--head); letter-spacing: .2px; line-height: 1.4;
-    overflow-wrap: anywhere;
+  /* 部件图：等比 contain，尺寸跟格子走，宽了自动放大、窄了自动收。
+     图片绝对定位铺满方框 —— 否则图片自身比例会把方框撑高，五栏题签对不齐 */
+  .piece-art { position: relative; width: min(100%, 196px); aspect-ratio: 1 / 1; }
+  .piece-art img { position: absolute; inset: 5px; width: calc(100% - 10px); height: calc(100% - 10px);
+    object-fit: contain; filter: var(--piece-shadow); }
+  /* 题签：五栏细线首尾相接成一条通栏界栏，界心各钉一颗小菱形；
+     部位名压在界栏下方，像图录里的一行条目 */
+  .piece-slot { position: relative; width: calc(100% + 32px); margin: 2px -16px 0; padding-top: 12px;
+    display: flex; justify-content: center;
+    font-size: 11.5px; font-weight: 600; letter-spacing: 3px; color: var(--brown); }
+  .piece-slot::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--line); }
+  /* 界心小菱形 —— 古典档案页的「界栏」记号 */
+  .piece-slot::after { content: ""; position: absolute; left: calc(50% - 2.5px); top: -2px;
+    width: 5px; height: 5px; border: 1px solid var(--line-deep); background: var(--card);
+    transform: rotate(45deg); }
+  .piece-name { margin-top: 6px; padding: 0 2px;
+    font-family: "HYWH", var(--sans); font-size: 20px; font-weight: 400; line-height: 1.3;
+    letter-spacing: .6px; color: var(--head); text-align: center; overflow-wrap: anywhere;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
   }
-  .piece-slot { display: inline-block; padding: 3px 11px; border: 1px solid var(--line);
-    border-radius: 999px; font-size: 13px; font-weight: 600; letter-spacing: .4px;
-    color: var(--brown); background: var(--card); }
-  .piece-desc { margin-top: 4px; padding: 0 4px; font-size: 13px; line-height: 1.6; color: var(--ink-soft); text-align: left; }
   .wide .icons { justify-content: center; gap: 12px 48px; }
-  /* 竖版每行最多三件，flex 居中可自然处理不足五件的末行 */
   html[data-mode="tall"] .artifact-effects > .fit { grid-template-columns: minmax(0, 1fr); }
   html[data-mode="tall"] .main.artifact ~ .bottom { margin-top: 0; }
-  html[data-mode="tall"] .piece { flex: 0 1 31%; max-width: none; }
-  html[data-mode="tall"] .piece-art { width: 116px; height: 116px; }
+  /* 竖版 760 宽：五件仍排一行，只是留白收窄、字号降一档 —— 拆成两行会让界栏断成两截 */
+  html[data-mode="tall"] .piece { padding: 2px 7px 4px; }
+  html[data-mode="tall"] .piece-slot { width: calc(100% + 14px); margin-left: -7px; margin-right: -7px;
+    padding-top: 9px; font-size: 10.5px; letter-spacing: 1.5px; }
+  html[data-mode="tall"] .piece-name { margin-top: 4px; font-size: 15px; letter-spacing: .2px; }
 
   /* 通用卡片 */
   .card { position: relative; background: var(--card); border-radius: 10px; box-shadow: var(--card-shadow); border: 1px solid var(--card-bd); }
@@ -452,6 +554,14 @@
   .stats { display: flex; flex-wrap: wrap; gap: 14px 18px; padding: 4px; }
   .stat { flex: 1 1 auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 16px; background: var(--card); border: 1px solid var(--line); box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px var(--line); font-size: 19px; line-height: 1.5; }
   .stat.wide { flex-basis: 100%; }
+  /* 整行的属性（获得方式 / 食谱获取）：标签在上、内容在下且左对齐。
+     原来沿用 .stat 的 space-between + text-align:right，短内容右端对齐还看得过去，
+     但「食谱获取」这类长句一换行，第二行就孤零零挂在右边，像是排版错位。
+     标签行零行高：标签本来就占一行，不该再撑出 19px 的行距，否则标签和内容之间
+     会空出半行、看着像漏了一段内容（吃满 19px 行高的 .stat 是并排布局，不受影响） */
+  .stat.wide { display: block; }
+  .stat.wide .stat-k { display: block; line-height: 1; margin-bottom: 5px; }
+  .stat.wide .stat-v { display: block; text-align: left; white-space: normal; }
   .stat-k { flex: none; font-weight: 700; color: var(--brown); }
   .stat-v { text-align: right; color: var(--ink-soft); white-space: nowrap; }
   .stat.wide .stat-v { font-size: 15px; white-space: normal; }
@@ -560,6 +670,8 @@
         </g>
       </svg>
       {{if art.images[0]}}<img class="art-img" src="{{art.images[0]}}" referrerpolicy="no-referrer">{{/if}}
+      {{else if art.mode === 'plate'}}
+      {{if art.images[0]}}<div class="plate"><img class="plate-img" src="{{art.images[0]}}" referrerpolicy="no-referrer"></div>{{/if}}
       {{else}}
       <div class="frame-pic">{{each art.images img}}<img class="frame-img" src="{{img}}" referrerpolicy="no-referrer">{{/each}}</div>
       {{/if}}
@@ -571,20 +683,41 @@
 
     <section class="right">
       <div class="head">
-      <div class="title-row">
-        <h1 class="title">「{{if kind}}{{kind}}·{{/if}}{{name}}」</h1>
+      {{if isArtifact}}
+      <!-- 圣遗物头部：沿用武器卡的语言 —— 上面一条「类型 + 细线 + 来源」的报头，
+           下面才是大名字，星级跟在名字右边，稀有度另起一行 -->
+      <div class="crumb">
+        <span class="type">{{kind}}</span>
+        <span class="line"></span>
         <span class="brand">观测枢</span>
       </div>
-
-      {{if stars.length || summary}}
-      <div class="meta">
+      <div class="identity">
+        <h1 class="title">{{name}}</h1>
         {{if stars.length}}
         <div class="stars">
           {{each stars}}<svg viewBox="-16 -16 32 32"><path d="M0 -14 L4.1 -5.6 L13.3 -4.3 L6.7 2.1 L8.2 11.3 L0 7 L-8.2 11.3 L-6.7 2.1 L-13.3 -4.3 L-4.1 -5.6Z" fill="url(#gold)" stroke="var(--gold-bd)" stroke-width="2" stroke-linejoin="round"/></svg>{{/each}}
         </div>
         {{/if}}
-        {{if summary}}<p class="summary">{{summary}}</p>{{/if}}
       </div>
+      {{if summary}}<p class="summary">{{summary}}</p>{{/if}}
+      {{else}}
+      <div class="title-row">
+        <h1 class="title">「{{if kind}}{{kind}}·{{/if}}{{name}}」</h1>
+        {{if stars.length}}
+        <div class="meta">
+          <div class="stars">
+            {{each stars}}<svg viewBox="-16 -16 32 32"><path d="M0 -14 L4.1 -5.6 L13.3 -4.3 L6.7 2.1 L8.2 11.3 L0 7 L-8.2 11.3 L-6.7 2.1 L-13.3 -4.3 L-4.1 -5.6Z" fill="url(#gold)" stroke="var(--gold-bd)" stroke-width="2" stroke-linejoin="round"/></svg>{{/each}}
+          </div>
+        </div>
+        {{/if}}
+        <span class="brand">观测枢</span>
+      </div>
+
+      {{if summary}}
+      <div class="meta">
+        <p class="summary">{{summary}}</p>
+      </div>
+      {{/if}}
       {{/if}}
 
       {{if chips.length}}

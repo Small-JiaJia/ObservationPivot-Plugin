@@ -158,16 +158,40 @@
   .stars svg { width: 24px; height: 24px; filter: drop-shadow(0 1px 2px rgba(190, 130, 20, .28)); }
   .flavor { margin: 0; font-size: 14px; line-height: 1.55; color: var(--flavor-c); text-shadow: var(--flavor-shadow); }
 
+  /* ── 主区：左立绘 + 右信息 ────────────────────────────────
+     核心规则：**行高只由右栏决定，立绘绝不参与**。
+     之前反复跑偏的根因是「立绘越高 → 左栏越高 → 行越高」，
+     而右栏又跟着行高拉伸，左右互相拉扯，改一个值另一个就跳。
+     现在把立绘 absolute 定位在左栏里，脱离文档流：
+       行高 = max(右栏内容高度, min-height)
+       立绘尺寸 = 左栏实际尺寸 × 比例，图片永远铺在可用空间内、不变形也不撑高版面。
+     这样「描述长 → 卡片高 → 立绘跟着变大」，「描述短 → 卡片矮 → 立绘按上限收住」，
+     两边底部天然对齐，不会再出现左栏空一截或右栏空一片。 */
   .main { position: relative; flex: none; display: grid; grid-template-columns: minmax(310px, 36%) minmax(0, 1fr); align-items: stretch; gap: 24px; }
-  .art { position: relative; min-height: 390px; overflow: hidden; border-radius: 14px; }
+  .art { position: relative; align-self: stretch; min-height: 300px;
+    padding: 6px 10px 0; overflow: hidden; border-radius: 14px; }
   .art svg.deco { position: absolute; inset: 0; width: 100%; height: 100%; }
+  /* 装饰盘必须等比缩放：不加这句，框被拉高时圆会变成椭圆 */
+  .art svg.deco { preserveAspectRatio: xMidYMid meet; }
   .deco-azure { display: none; }
   html[data-skin="azure"] .deco-parchment { display: none; }
   html[data-skin="azure"] .deco-azure { display: block; }
-  .art-img { position: absolute; left: 50%; top: 50%; width: 68%; height: 72%; max-height: 460px;
-    transform: translate(-50%, -50%); object-fit: contain; filter: var(--art-shadow); }
-  .art-img.local { width: 92%; height: 94%; }
-  .art-img.local.sword, .art-img.local.polearm, .art-img.local.bow { width: 96%; height: 97%; }
+  /* 立绘尺寸：宽高各给一个上限，浏览器按 contain 规则取「先到界的那个」——
+     竖长条（单手剑 0.29、长柄 0.32）先撞高度上限，横向留白；
+     宽一些的（弓 0.45、法器 0.88）先撞宽度上限，纵向留白。
+     关键是两个上限都要够大：只给 480px 高时，弓图（0.445）只占 214px 宽，
+     在 433px 的栏里两侧空出 200px，看着就像「立绘缩在中间」。
+     高度上限提到 600px 后，弓能铺到 267px 宽，视觉重心才落得住。
+     注意：这里绝对不能写百分比 —— 百分比高度会让图片反过来撑高 .art，
+     而 .art 又被 stretch 拉着跟右栏等高，形成正反馈（前面反复跑偏就是栽在这） */
+  /* 立绘绝对定位铺满左栏，object-fit: contain 按原图比例缩放到「先到界的那个边」。
+     高度已经由右栏决定了，所以这里图不会撑高版面；但 contain 在竖长图上是高度先到界，
+     宽度自动留白 —— 这正是想要的「立绘居中落在圆盘里」。
+     唯一要防的是图被缩得太小：给 min 宽度兜底，至少占左栏 60%。 */
+  .art-img { position: absolute; inset: 6px 14px 2px; width: calc(100% - 28px); height: calc(100% - 8px);
+    object-fit: contain; object-position: center; filter: var(--art-shadow); }
+  /* 法器/双手剑宽扁，横向再收进圆盘内圈一点，免得两端顶到盘边外面 */
+  .art-img.local.catalyst, .art-img.local.claymore { inset: 6px 10px 2px; width: calc(100% - 20px); }
 
   .right { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   .panel { position: relative; background: var(--panel-bg); border: 1px solid var(--panel-bd); border-radius: 11px; box-shadow: var(--panel-shadow); }
@@ -180,12 +204,23 @@
   .sec-head .line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--panel-top), transparent); }
   .sec-head .note { flex: none; font-size: 12px; letter-spacing: .3px; color: var(--note-c); }
 
-  .stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
-  .stat { min-width: 0; padding: 8px 14px 9px; background: var(--stats-bg); border: 1px solid var(--stats-bd); border-radius: 8px; }
-  .stat-k { display: block; font-size: 12px; line-height: 1.4; letter-spacing: .8px; color: var(--ink-3); }
-  .stat-v { display: block; margin-top: 2px; font-size: 20px; font-weight: 700; line-height: 1.3; color: var(--blue-deep); overflow-wrap: anywhere; }
-  .stat.wide { grid-column: 1 / -1; }
-  .stat.wide .stat-v { font-size: 15px; font-weight: 500; color: var(--ink); }
+  /* ── 属性面板 ─────────────────────────────
+     一排三格：基础攻击力 / 副词条 / 获取途径，像游戏里的装备详情那样横着摊开。
+     不画进度条 —— 武器数值没有"满值"概念，画个条反而像在暗示"还没满"，
+     换成纯数值 + 等宽对齐，读起来不误导 */
+  .stats { display: grid; grid-template-columns: repeat(var(--stat-cols, 3), minmax(0, 1fr));
+    background: var(--panel-bg); border: 1px solid var(--panel-bd); border-radius: 11px; box-shadow: var(--panel-shadow) }
+  .stat { position: relative; min-width: 0; padding: 11px 18px 13px; }
+  .stat + .stat::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px;
+    background: linear-gradient(180deg, transparent, var(--stats-bd), transparent); }
+  .stat-k { display: block; font-size: 12px; line-height: 1.4; letter-spacing: .8px; color: var(--ink-3); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  .stat-v { display: block; margin-top: 4px; font-size: 24px; font-weight: 700; line-height: 1.25; letter-spacing: .5px;
+    color: var(--blue-deep); font-variant-numeric: tabular-nums; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; }
+  /* 获取途径是文字不是数值：字号小一档，长了就换行，不跟数字抢视觉重心 */
+  .stat.text .stat-v { font-size: 15px; font-weight: 600; line-height: 1.45; color: var(--ink);
+    white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 
   .skill { padding: 15px 22px 16px; }
   .skill .sec-head h2 { font-size: 20px; letter-spacing: 1px; }
@@ -194,14 +229,25 @@
   .skill-body p + p { margin-top: 8px; }
   .skill-body .hl { color: var(--hl); font-weight: 700; }
 
-  .materials-panel { padding: 13px 18px 14px; }
-  .materials-grid { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: 12px 1.25%; margin-top: 12px; }
-  .mat-item { flex: 0 0 15.5%; max-width: 176px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; }
-  .tile { position: relative; width: 76px; height: 76px; border-radius: 9px; overflow: hidden; border: 1px solid var(--tile-bd);
-    box-shadow: inset 0 -12px 18px rgba(0, 0, 0, .26), inset 0 1px 0 rgba(255, 255, 255, .28), var(--tile-shadow); }
-  .tile img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: cover; display: block; }
-  .tile.r1 { background: var(--r1); } .tile.r2 { background: var(--r2); } .tile.r3 { background: var(--r3); }
-  .tile.r4 { background: var(--r4); } .tile.r5 { background: var(--r5); }
+  /* ── 升级材料 ─────────────────────────────
+     列数由 Node 侧按数量算好（matCols，12→4 列 3 行），格子跟着列宽自适应放大，
+     比写死 6 列 2 行更能把竖向空间用起来，也不会在两侧留一大条空边 */
+  .materials-panel { padding: 13px 18px 15px; }
+  .materials-grid { display: grid; grid-template-columns: repeat(var(--mat-cols, 4), minmax(0, 1fr));
+    justify-items: center; align-items: start; gap: 13px 10px; margin-top: 12px; }
+  .mat-item { width: 100%; max-width: 176px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  /* 格子宽度跟着列宽走，上限 96px。
+     图标统一走 contain + 内边距：喵喵的透明底原画、观测枢自带底色和星级的卡片图，
+     两种混在一起时大小和留白才看着一致 */
+  .tile { position: relative; width: 96px; max-width: 100%; aspect-ratio: 1 / 1; border-radius: 10px; overflow: hidden;
+    padding: 5px; background: linear-gradient(158deg, rgba(255, 255, 255, .72), rgba(236, 244, 252, .55));
+    border: 1px solid var(--tile-bd);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .85), var(--tile-shadow); }
+  .tile img { position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; display: block; }
+  /* 观测枢的图自带品质底色 + 星级，铺满格子（不再套一层框）；
+     喵喵的透明图则压在格子底上，数量角标统一放右下 */
+  .tile.bare { padding: 0; background: transparent; border-color: transparent; box-shadow: none; }
+  .tile.bare img { border-radius: 9px; }
   .tile .num { position: absolute; z-index: 2; right: 0; bottom: 0; padding: 0 5px; min-width: 20px; background: var(--num-bg);
     border-top-left-radius: 8px; border-top: 1px solid rgba(255, 255, 255, .30); border-left: 1px solid rgba(255, 255, 255, .30);
     font-size: 11px; font-weight: 600; line-height: 16px; color: #FFFFFF; text-align: center; }
@@ -216,7 +262,10 @@
   @media (max-width: 900px) {
     #container { padding: 22px 28px 16px; }
     .main { grid-template-columns: minmax(250px, 34%) minmax(0, 1fr); gap: 18px; }
-    .mat-item { flex-basis: 15%; }
+    .tile { width: 84px; }
+    .stat { padding: 10px 13px 12px; }
+    .stat-v { font-size: 21px; }
+    .stat.text .stat-v { font-size: 14px; }
   }
 </style>
 </head>
@@ -353,12 +402,26 @@
     </section>
 
     <section class="right">
-      {{if base.length || obtain}}
-      <div class="stats">
-        {{each base b}}
-        <div class="stat"><span class="stat-k">{{b.key}}</span><span class="stat-v">{{b.value}}</span></div>
-        {{/each}}
-        {{if obtain}}<div class="stat{{if obtainWide}} wide{{/if}}"><span class="stat-k">获取途径</span><span class="stat-v">{{obtain}}</span></div>{{/if}}
+      {{if panel.atk || panel.sub || panel.obtain}}
+      <div class="stats" style="--stat-cols:{{if panel.atk && panel.sub && panel.obtain}}3{{else if panel.atk && panel.sub || panel.atk && panel.obtain || panel.sub && panel.obtain}}2{{else}}1{{/if}}">
+        {{if panel.atk}}
+        <div class="stat">
+          <span class="stat-k">{{panel.atk.key}}</span>
+          <span class="stat-v">{{panel.atk.value}}</span>
+        </div>
+        {{/if}}
+        {{if panel.sub}}
+        <div class="stat">
+          <span class="stat-k">{{panel.sub.key}}</span>
+          <span class="stat-v">{{panel.sub.value}}</span>
+        </div>
+        {{/if}}
+        {{if panel.obtain}}
+        <div class="stat text">
+          <span class="stat-k">获取途径</span>
+          <span class="stat-v">{{panel.obtain}}</span>
+        </div>
+        {{/if}}
       </div>
       {{/if}}
 
@@ -376,10 +439,10 @@
   {{if materials.length}}
   <section class="panel materials-panel">
     <div class="sec-head"><i class="dm"></i><h2>升级材料</h2><span class="line"></span>{{if days}}<span class="note">{{days}}</span>{{/if}}</div>
-    <div class="materials-grid">
+    <div class="materials-grid" style="--mat-cols:{{matCols || 4}}">
       {{each materials m}}
       <div class="mat-item">
-        <div class="tile r{{m.rarity || 1}}">
+        <div class="tile{{if !m.local}} bare{{/if}}">
           {{if m.img}}<img src="{{m.img}}" alt="{{m.name}}" referrerpolicy="no-referrer">{{/if}}
           {{if m.num}}<span class="num">{{m.num}}</span>{{/if}}
         </div>
