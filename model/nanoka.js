@@ -20,6 +20,8 @@ const STATIC = 'https://static.nanoka.cc/gi'
 let growTable = null
 /** 怪物名（中/英/日/韩）→ variantId，用来从观测枢的名字反查 nanoka 的 id */
 const nameIndexes = new Map()
+/** 怪物详情 JSON 的内存缓存（版本+id → detail）：同一只怪反复出图时不必每次都拉一遍 */
+const monsterDetailCache = new Map()
 const nameIndexJobs = new Map()
 
 const cacheDir = () => path.join(pluginRoot, 'data', 'nanoka')
@@ -169,7 +171,11 @@ async function loadGrow (ver) {
           writeJsonCache(file, arr)
           return growTable
         }
-      } catch {}
+      } catch (err) {
+        // 遍历一批可能含曲线表的 chunk，逐个试探，单个失败是流程的一部分；
+        // 但失败要记下来 —— 最后整体抛「没拿到成长曲线表」时，这里就是唯一线索
+        logger?.debug?.(`[nanoka] 成长曲线 chunk 解析失败 ${c}：${err.message}`)
+      }
     }
   }
   throw new Error('没拿到成长曲线表')
@@ -188,12 +194,35 @@ const RESIST_ORDER = ['fire', 'water', 'wind', 'elec', 'ice', 'grass', 'rock', '
  *   「「多托雷」」  → nanoka「多托雷」       （观测枢带引号）
  * 所以先精确匹配，再做「去符号 + 互为前缀」的宽松匹配。
  */
+/**
+ * 去掉不承载语义的符号：书名号、空格、各种间隔点（●▪◆•·・），全角括号统一成半角。
+ * 只用于「同一名字的异体写法」，括号内容本身保留（「(单人份)」是有意义的）。
+ */
+function symbolKey (s) {
+  return String(s || '')
+    .replace(/[「」『』【】\s]/g, '')
+    .replace(/（/g, '(').replace(/）/g, ')')
+    .replace(/[●▪◇◆•∙·・]/g, '')
+}
+
 function matchName (idx, raw) {
   const key = String(raw || '').trim()
   if (!key) return null
   if (idx[key]) return idx[key]
   const bare = key.replace(/[「」『』【】\s]/g, '')
   if (idx[bare]) return idx[bare]
+  // 归一化后精确匹配：观测枢和 nanoka 对同一道菜常只差符号写法（bwiki 也是官方那套），
+  //   德波大蛋糕●绚丽型  / 德波大蛋糕·绚丽型
+  //   菇菇山脉(单人份)   / 菇菇山脉（单人份）
+  //   真▪风神杂烩菜      / 真·风神杂烩菜
+  //   罪恶 · 非必要处理型 / 罪恶·非必要处理型
+  // 去掉间隔点、统一括号、去空格后再比，能救回这一整类，且不影响原有的前缀兜底。
+  const nk = symbolKey(key)
+  if (nk.length >= 2) {
+    for (const name of Object.keys(idx)) {
+      if (symbolKey(name) === nk) return idx[name]
+    }
+  }
   // 互为前缀：短的落在长的开头（取最长的那个，避免「无相之」匹配到一堆）
   let best = null
   let bestLen = 0
@@ -220,7 +249,18 @@ export async function monsterStats (name, opts = {}) {
     const id = matchName(idx, key)
     if (!id) return null
     const ver = await currentVersion()
-    const detail = await getJson(`${STATIC}/${ver}/zh/monster/${id}.json`, 20000)
+    // 详情 JSON 带内存缓存：一只怪常被反复查（同一个怪的多种形态、连续出图），
+    // 每次重拉一份 20~50KB 的 JSON 纯属浪费。按「版本 + id」作键，版本变了自动失效。
+    const ck = `${ver}:${id}`
+    let detail = monsterDetailCache.get(ck)
+    if (!detail) {
+      detail = await getJson(`${STATIC}/${ver}/zh/monster/${id}.json`, 20000)
+      if (detail) {
+        // 上限 200 只，超了清最早的（够覆盖正常使用，又不至于长期占内存）
+        if (monsterDetailCache.size >= 200) monsterDetailCache.delete(monsterDetailCache.keys().next().value)
+        monsterDetailCache.set(ck, detail)
+      }
+    }
     const variants = Object.entries(detail?.child || {})
     if (!variants.length) return null
     // 取基础形态：id 最小、且不是明显的活动变种
@@ -258,5 +298,73 @@ export async function monsterStats (name, opts = {}) {
   } catch (err) {
     logger?.debug?.(`[nanoka] 取 ${key} 数值失败：${err.message}`)
     return null
+  }
+}
+
+/**
+ * 物品索引：中文名 → { id, icon, rank, type }。
+ *
+ * 观测枢给的食物图是把料理小图嵌进「品质底 + 星级」的合成图，四边还有一圈白框，
+ * 放进卡片的图版里怎么放都不贴合。nanoka 的 item.json 里给的是游戏内原始图标
+ * （UI_ItemIcon_xxx，透明底、无品质底、无星级），跟武器/圣遗物立绘一样能直接浮在版面上。
+ */
+const itemIndexes = new Map()
+const itemJobs = new Map()
+
+async function loadItemIndex () {
+  const ver = await currentVersion()
+  if (itemIndexes.has(ver)) return itemIndexes.get(ver)
+  if (itemJobs.has(ver)) return itemJobs.get(ver)
+
+  const file = path.join(cacheDir(), 'items.json')
+  const job = (async () => {
+    const cached = readJsonCache(file, 24 * 3600)
+    if (cached?.version === ver && cached.index && typeof cached.index === 'object') {
+      itemIndexes.set(ver, cached.index)
+      return cached.index
+    }
+    const all = await getJson(`${STATIC}/${ver}/zh/item.json`, 60000)
+    const idx = {}
+    for (const [id, v] of Object.entries(all || {})) {
+      const name = String(v?.name || '').trim()
+      if (!name) continue
+      // 同名多条时保留星级高的那条（食物会分奇怪/普通/美味，名字本身不同，这里只防脏数据）
+      if (!idx[name] || Number(v.rank || 0) > Number(idx[name].rank || 0)) {
+        idx[name] = { id, icon: v.icon || '', rank: v.rank || 0, type: v.type || '' }
+      }
+    }
+    itemIndexes.set(ver, idx)
+    writeJsonCache(file, { version: ver, index: idx })
+    return idx
+  })()
+
+  itemJobs.set(ver, job)
+  try {
+    return await job
+  } finally {
+    if (itemJobs.get(ver) === job) itemJobs.delete(ver)
+  }
+}
+
+/**
+ * 按中文名取物品图标地址（透明原图）。拿不到返回 ''，调用方继续用观测枢的图。
+ * 名称对齐沿用怪物那套：先精确、再去引号空格、最后互为前缀。
+ */
+export async function itemIcon (name) {
+  const cfg = getConfig().monster?.nanoka
+  if (cfg?.enable === false) return ''
+  const key = String(name || '').trim()
+  if (!key) return ''
+  try {
+    const idx = await loadItemIndex()
+    // 只走「精确 → 去符号 → 符号归一化 → 互为前缀」四级，不做模糊匹配：
+    // 实测观测枢和 nanoka 的菜名差异全是符号写法（见 matchName 注释），
+    // 而带容错的兜底容易把「奇怪薄荷泡泡糖」配到「奇怪的转盘特调」之类，收益不抵风险。
+    const hit = matchName(idx, key)
+    if (!hit?.icon) return ''
+    return `https://static.nanoka.cc/assets/gi/${hit.icon}.webp`
+  } catch (err) {
+    logger?.debug?.(`[nanoka] 取 ${key} 图标失败：${err.message}`)
+    return ''
   }
 }

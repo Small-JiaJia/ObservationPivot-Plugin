@@ -61,11 +61,13 @@ api:
 games:
   gs:
     name: 原神
-    base: https://api-static.mihoyo.com/common/blackboard/ys_obc/v1
+    # 旧版目录/详情接口。官方观测枢前端（baike.mihoyo.com/ys/obc）已切到 act-api-takumi*，
+    # api-static.mihoyo.com 是历史主机，还能用但随时可能下线
+    base: https://act-api-takumi-static.mihoyo.com/common/blackboard/ys_obc/v1
     appSn: ys_obc
     channelId: 189
-    # 新版词条接口（默认所有条目优先使用）
-    newBase: https://api-takumi.mihoyo.com/hoyowiki/genshin/wapi
+    # 新版词条接口（默认所有条目优先使用）；id≥500000 的新条目只有这套接口有数据
+    newBase: https://act-api-takumi.mihoyo.com/hoyowiki/genshin/wapi
     # 同名条目出现在多个分类时，按这个顺序优先
     categoryPriority: [角色, 武器, 圣遗物]
 

@@ -6,6 +6,73 @@ import { pruneImages } from './imageCache.js'
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+/**
+ * ── 接口风控保护 ──────────────────────────────────────────────
+ * 这个是米游社的公开接口，不是无限量的。插件里有两处会"批量"打它：
+ *   1. prefetchDishes 首次抓上百条特色料理；
+ *   2. 用户连发查询时的详情拉取。
+ * 一旦被判定为爬虫，轻则 retcode 报错、重则 IP 进小黑屋（几小时到几天），
+ * 而观测枢本身没给公开配额说明，所以这里按"宁可慢，不要被封"设计：
+ *
+ *   · throttleGate：所有请求串行排队，相邻两次之间至少间隔 minGap，天然限制峰值速率
+ *   · noteRateLimited：见到 429 / 限流 retcode 就翻倍拉大 minGap（自适应退避），
+ *     并开启熔断窗口，期间所有请求直接失败，不再继续打
+ *   · noteSuccess：连续成功后慢慢把 minGap 降回去，但不低于初始值
+ *
+ * 这些状态是进程级的（多个 ObcSource 共用），因为风控是按 IP 算的。
+ */
+const RATE_LIMIT_CODES = new Set([-4100, -5003, -5006, -110, 10101])
+const BASE_GAP = 400          // 正常情况下的最小请求间隔（ms）
+let minGap = BASE_GAP
+let nextSlot = 0              // 下一个请求最早可以发出的时间戳
+let okStreak = 0
+let breakUntil = 0            // 熔断截止时间戳
+let lastHit = 0               // 最近一次被限流的时间戳
+
+/** 距熔断结束还有多久（ms），0 表示没在熔断 */
+function breakerRemain () {
+  const left = breakUntil - Date.now()
+  return left > 0 ? left : 0
+}
+
+/** 是否刚刚被限流过（本次请求内判断，避免重试继续打） */
+function rateLimitViolated () {
+  return Date.now() - lastHit < 1200
+}
+
+/** 排队取下一个发送时隙：保证任意两次请求之间不小于 minGap */
+async function throttleGate () {
+  const now = Date.now()
+  const at = Math.max(now, nextSlot)
+  nextSlot = at + minGap
+  const wait = at - now
+  if (wait > 0) await sleep(wait)
+}
+
+/** 被限流：间隔翻倍 + 熔断冷却。连续触发会叠乘，最多翻到 8 倍 */
+function noteRateLimited (signal, message) {
+  const now = Date.now()
+  lastHit = now
+  minGap = Math.min(minGap * 2, BASE_GAP * 8)
+  // 熔断时长也随触发次数拉长：第一次 1 分钟，之后 2 / 4 / 8 分钟封顶
+  const prev = breakUntil > now ? breakUntil - now : 0
+  const cool = Math.min(Math.max(60_000, prev * 2), 8 * 60_000)
+  breakUntil = now + cool
+  okStreak = 0
+  logger?.warn?.(`[${pluginName}] 观测枢接口触发限流（${signal}${message ? ' ' + message : ''}），` +
+    `请求间隔调到 ${minGap}ms，暂停请求 ${Math.round(cool / 1000)} 秒。` +
+    '如果是首次启动批量补全特色料理，过一会会自动继续')
+}
+
+/** 一次成功：连续成功 20 次才把间隔降一档，慢慢回到基准值 */
+function noteSuccess () {
+  okStreak++
+  if (okStreak >= 20 && minGap > BASE_GAP) {
+    minGap = Math.max(BASE_GAP, Math.round(minGap / 2))
+    okStreak = 0
+  }
+}
 /** 详情缓存结构版本，解析结果的结构变了就加一，旧缓存会自动重新拉取 */
 const DETAIL_VERSION = 4
 
@@ -95,22 +162,52 @@ export class ObcSource {
     return game
   }
 
-  async request (url) {
+  /**
+   * @param {string} url
+   * @param {{bulk?: boolean}} [opts] bulk=批量抓取（后台预取），走严格节流；
+   *   用户主动查询不带 bulk，只受熔断保护、不额外排队，免得查一次卡半天
+   */
+  async request (url, opts = {}) {
     const timeout = getConfig().api?.timeout || 15000
+    // 官方前端请求 /hoyowiki/ 时会带这个头，目前不带也放行，先照着带上防以后校验
+    const headers = {
+      'User-Agent': UA,
+      Referer: 'https://baike.mihoyo.com/',
+      Accept: 'application/json',
+      ...(/\/hoyowiki\//.test(url) ? { 'x-rpc-wiki_app': 'genshin' } : {})
+    }
+    // 熔断期内直接失败，不再往米游社打请求（宁可这一条查不到，也不把 IP 打死）。
+    // 熔断对两类请求都生效 —— 已经被限流了，用户查询也不该继续打。
+    const wait = breakerRemain()
+    if (wait > 0) throw new Error(`接口熔断中，${Math.ceil(wait / 1000)} 秒后再试`)
+    // 节流排队只针对批量预取：用户查一次通常只有 1~2 个请求，
+    // 再排队 400ms 纯属给正常查询添堵
+    if (opts.bulk) await throttleGate()
+
     let lastErr
     for (let i = 0; i < 2; i++) {
       try {
-        const res = await fetch(url, {
-          headers: { 'User-Agent': UA, Referer: 'https://baike.mihoyo.com/', Accept: 'application/json' },
-          signal: AbortSignal.timeout(timeout)
-        })
+        const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) })
+        // 429 是明确的"请求过多"；503 也可能是风控挡板，一并当限流处理
+        if (res.status === 429 || res.status === 503) {
+          noteRateLimited(res.status)
+          throw new Error(`HTTP ${res.status}（已触发接口限流）`)
+        }
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         const json = await res.json()
-        if (json?.retcode !== 0) throw Object.assign(new Error(`retcode=${json?.retcode} ${json?.message || ''}`.trim()), { retcode: json?.retcode })
+        if (json?.retcode !== 0) {
+          const err = Object.assign(new Error(`retcode=${json?.retcode} ${json?.message || ''}`.trim()), { retcode: json?.retcode })
+          // -4100 / -5003 等是米游社常见的"访问频繁/被限制"，同样按限流对待
+          if (RATE_LIMIT_CODES.has(json?.retcode)) noteRateLimited(json.retcode, json?.message)
+          throw err
+        }
+        noteSuccess()
         return json.data
       } catch (err) {
-        if (err.retcode !== undefined) throw err
+        if (err.retcode !== undefined) throw err   // 业务错误（条目不存在等）不重试
         lastErr = err
+        // 被限流时不要再补刀：退避后直接放弃本次，交给熔断器冷却
+        if (rateLimitViolated()) break
         if (i === 0) await sleep(1000)
       }
     }
@@ -160,7 +257,11 @@ export class ObcSource {
         fs.rmSync(path.join(dir, f), { force: true })
         n++
       }
-    } catch {}
+    } catch (err) {
+      // detail 目录还不存在是正常情况（从没查过任何词条）；其余错误（权限、占用）
+      // 会让过期详情悄悄留着，占空间但不影响正确性，记一笔方便日后排查
+      if (err.code !== 'ENOENT') logger?.warn?.(`[${pluginName}] 清理过期详情缓存失败：${err.message}`)
+    }
     n += pruneImages(this.key, keep)
     if (n) logger.mark(`[${pluginName}] 已删除 ${n} 份不在目录里的详情/图片缓存（屏蔽的分类或已下架的条目）`)
   }
@@ -220,13 +321,13 @@ export class ObcSource {
   }
 
   /** 详情：磁盘缓存 → 接口（旧/新接口自动分流）；接口挂了就用旧缓存顶上 */
-  async getDetail (id, force = false) {
+  async getDetail (id, force = false, opts = {}) {
     const ttl = getConfig().api?.detailTTL ?? 43200
     const file = path.join(this.dir, 'detail', `${id}.json`)
     const cache = this.readCache(file, ttl)
     if (!force && cache?.fresh && cache.data?.ver === DETAIL_VERSION) return cache.data
     try {
-      const content = { ...await this.fetchDetail(id), ver: DETAIL_VERSION }
+      const content = { ...await this.fetchDetail(id, opts), ver: DETAIL_VERSION }
       this.writeCache(file, content)
       return content
     } catch (err) {
@@ -241,26 +342,26 @@ export class ObcSource {
    * id 大于等于 detailIdSplit 的条目先走新接口（默认 0，即全部先走新接口）；
    * 新接口报「内容不存在」或没有组件数据时换旧接口，旧接口报「内容不存在」时换新接口。
    */
-  async fetchDetail (id) {
+  async fetchDetail (id, opts = {}) {
     const split = getConfig().api?.detailIdSplit ?? 0
     const missing = err => String(err?.message).includes('-2010')
     if (Number(id) < split) {
       try {
-        return await this.getObsDetail(id)
+        return await this.getObsDetail(id, opts)
       } catch (err) {
-        if (missing(err)) return this.getWikiDetail(id)
+        if (missing(err)) return this.getWikiDetail(id, opts)
         throw err
       }
     }
     let fresh
     try {
-      fresh = await this.getWikiDetail(id)
+      fresh = await this.getWikiDetail(id, opts)
       if (fresh.widgets?.length) return fresh
     } catch (err) {
       if (!missing(err)) throw err
     }
     try {
-      return await this.getObsDetail(id)
+      return await this.getObsDetail(id, opts)
     } catch (err) {
       if (fresh) return fresh
       throw err
@@ -270,25 +371,25 @@ export class ObcSource {
   /** 接口原始返回（调试用，不做解析和缓存）：api 为 'new'（hoyowiki）或 'old'（blackboard） */
   async getRawDetail (id, api = 'new') {
     const { base, appSn } = this.game
-    const newBase = this.game.newBase || 'https://api-takumi.mihoyo.com/hoyowiki/genshin/wapi'
+    const newBase = this.game.newBase || 'https://act-api-takumi.mihoyo.com/hoyowiki/genshin/wapi'
     return api === 'new'
       ? this.request(`${newBase}/entry_page?app_sn=${appSn}&lang=zh-cn&entry_page_id=${encodeURIComponent(id)}`)
       : this.request(`${base}/content/info?app_sn=${appSn}&content_id=${encodeURIComponent(id)}`)
   }
 
   /** 旧版（blackboard）详情，返回的 data.content 已经是规范结构 */
-  async getObsDetail (id) {
+  async getObsDetail (id, opts = {}) {
     const { base, appSn } = this.game
-    const data = await this.request(`${base}/content/info?app_sn=${appSn}&content_id=${encodeURIComponent(id)}`)
+    const data = await this.request(`${base}/content/info?app_sn=${appSn}&content_id=${encodeURIComponent(id)}`, opts)
     if (!data?.content) throw new Error('详情为空')
     return data.content
   }
 
   /** 新版（hoyowiki）详情，解析后转成和旧版一样的规范结构 */
-  async getWikiDetail (id) {
+  async getWikiDetail (id, opts = {}) {
     const { appSn } = this.game
-    const base = getConfig().games?.[this.key]?.newBase || 'https://api-takumi.mihoyo.com/hoyowiki/genshin/wapi'
-    const data = await this.request(`${base}/entry_page?app_sn=${appSn}&lang=zh-cn&entry_page_id=${encodeURIComponent(id)}`)
+    const base = getConfig().games?.[this.key]?.newBase || 'https://act-api-takumi.mihoyo.com/hoyowiki/genshin/wapi'
+    const data = await this.request(`${base}/entry_page?app_sn=${appSn}&lang=zh-cn&entry_page_id=${encodeURIComponent(id)}`, opts)
     if (!data?.page) throw new Error('词条为空')
     return modulesToContents(data.page)
   }
@@ -319,16 +420,31 @@ export class ObcSource {
     logger.mark(`[${pluginName}] 开始补全特色料理索引，共 ${todo.length} 条`)
     this.dishJob = (async () => {
       let ok = 0
-      for (const e of todo) {
-        try {
-          this.recordDishes(e.id, namesOf(await this.getDetail(e.id)).filter(n => n !== e.title))
-          ok++
-        } catch (err) {
-          logger.warn(`[${pluginName}] 特色料理索引跳过 ${e.title}：${err.message}`)
+      // 这里打的是米游社官方接口，**没有实测过限流阈值**，所以宁可保守。
+      // 真正的限速交给 request() 的 throttleGate（全局限速，bulk 请求串行排队，
+      // 基准间隔 400ms ≈ 2.5 请求/秒，被限流后自动翻倍退避 + 熔断）。
+      // 内层不再叠加 sleep —— 两层限流会互相累加，白白把首次补全拖回几分钟。
+      // 并发 2 路只是让「等网络」和「等时隙」重叠，实际发送速率仍由 throttleGate 决定。
+      const CONCURRENCY = 2
+      let cursor = 0
+      let halted = false
+      const worker = async () => {
+        while (cursor < todo.length && !halted) {
+          const e = todo[cursor++]
+          try {
+            this.recordDishes(e.id, namesOf(await this.getDetail(e.id, false, { bulk: true })).filter(n => n !== e.title))
+            ok++
+          } catch (err) {
+            // 熔断期间会连续失败，此时没必要每条都刷屏，降为 debug
+            const quiet = /熔断中/.test(err.message)
+            if (!quiet) logger.warn(`[${pluginName}] 特色料理索引跳过 ${e.title}：${err.message}`)
+            // 熔断说明已经打到风控线上了，整轮预取直接停，等下次刷新索引再来
+            if (quiet) { halted = true; return }
+          }
         }
-        await sleep(800)
       }
-      logger.mark(`[${pluginName}] 特色料理索引补全完成，成功 ${ok} 条`)
+      await Promise.all(Array.from({ length: Math.min(CONCURRENCY, todo.length) }, worker))
+      logger.mark(`[${pluginName}] 特色料理索引补全${halted ? '中断（接口限流，下次刷新索引时继续）' : '完成'}，成功 ${ok} 条`)
     })().finally(() => { this.dishJob = null })
     return this.dishJob
   }
