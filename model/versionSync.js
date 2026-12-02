@@ -78,27 +78,38 @@ function render (data) {
  * 返回 { changed, added: { 分类: 新增条数 }, totalAdded }：added 只统计新出现的名称，已有名称改了版本号不算在内。
  */
 export async function syncVersions (game) {
+  const file = versionsFile(game)
+  const prev = readYaml(file)
+
   const data = {}
+  const failed = []
   // 5 个分类各要拉 2 个文件，串行就是 10 次往返；它们互不依赖，
   // 并发后总耗时等于最慢的那一个（弱网下能从十几秒降到两三秒）。
   // 这里拉的是 GitHub Raw / jsDelivr，不是米游社官方接口，不涉及账号或 IP 风控；
   // 每天只跑一次、总共 10 个请求，并发量对 CDN 而言可以忽略。
-  // 失败的分类单独记日志、按空表处理，不拖累其他分类。
   await Promise.all(Object.entries(SOURCES).map(async ([dir, label]) => {
     try {
       data[label] = await loadCategory(dir)
     } catch (err) {
-      logger.warn(`[${pluginName}] 版本表分类「${label}」拉取失败（本次跳过）：${err.message}`)
-      data[label] = {}
+      // 关键：失败时**沿用上一次的结果**，不能写空表。
+      // 以前这里是 data[label] = {}，而下面会把整份 data 序列化写回文件 ——
+      // 一次临时断网就能把该分类已有的版本记录整段抹掉，且不可恢复
+      // （下次成功同步只会看到「全是新增」）。
+      logger.warn(`[${pluginName}] 版本表分类「${label}」拉取失败，本次沿用旧数据：${err.message}`)
+      failed.push(label)
+      data[label] = prev[label] || {}
     }
   }))
 
-  const file = versionsFile(game)
-  const prev = readYaml(file)
+  // 全部失败说明这次根本连不上，连文件都不用碰
+  if (failed.length === Object.keys(SOURCES).length) {
+    return { changed: false, added: {}, totalAdded: 0, failed }
+  }
 
   const added = {}
   let totalAdded = 0
   for (const [label, map] of Object.entries(data)) {
+    if (failed.includes(label)) continue
     const prevNames = prev[label] || {}
     const n = Object.keys(map).filter(name => !(name in prevNames)).length
     if (n) {
@@ -109,19 +120,20 @@ export async function syncVersions (game) {
 
   const next = render(data)
   const prevRaw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
-  if (next === prevRaw) return { changed: false, added: {}, totalAdded: 0 }
+  if (next === prevRaw) return { changed: false, added: {}, totalAdded: 0, failed }
 
   ensureDir(path.dirname(file))
   fs.writeFileSync(file, next)
-  return { changed: true, added, totalAdded }
+  return { changed: true, added, totalAdded, failed }
 }
 
-/** 同步结果拼成文字：先总览一行，再每个有新增的分类一行 */
-export function formatSyncResult ({ changed, added, totalAdded }) {
-  if (!changed) return ['没有从观测枢获取到新内容']
-  if (!totalAdded) return ['版本表数据有更新（没有新条目，可能是修正了已有的版本号）']
+/** 同步结果拼成文字：先总览一行，再每个有新增的分类一行；有分类失败时明确标出来 */
+export function formatSyncResult ({ changed, added, totalAdded, failed = [] }) {
+  const note = failed.length ? `（「${failed.join('」「')}」本次拉取失败，沿用旧数据）` : ''
+  if (!changed) return [failed.length ? `版本表未更新${note}` : '没有从观测枢获取到新内容']
+  if (!totalAdded) return [`版本表数据有更新${note}（没有新条目，可能是修正了已有的版本号）`]
   const lines = Object.entries(added).map(([label, n]) => `「${label}」图鉴目录：新增 ${n} 条`)
-  return [`版本表已更新，本次新增 ${totalAdded} 条`, ...lines]
+  return [`版本表已更新，本次新增 ${totalAdded} 条${note}`, ...lines]
 }
 
 /** 每天固定时间自动检查一次；启动后先等一会再查一次，不用等到当天零点 */
