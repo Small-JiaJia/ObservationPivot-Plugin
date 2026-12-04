@@ -287,24 +287,25 @@
     display: flex; flex-direction: column; flex: 1 1 auto; justify-content: center; gap: 0;
   }
   .artifact-effects .row {
-    display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: start; gap: 12px;
+    display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: start; gap: 12px;
     min-width: 0; margin: 0; padding: 11px 2px 11px 0;
     border: 0; border-radius: 0; background: none;
   }
   .artifact-effects .row + .row { border-top: 1px dashed var(--line); }
   /* 件数：左侧一小段竖线起头，比胶囊更像档案里的栏目名。
-     字号跟正文同级稍小一点 —— 只是标注，不再压到 13.5px 显得像脚注 */
+     跟正文一起提到 16px 保持层级关系，不会因为正文变大而显得像脚注 */
   .artifact-effects .row-k {
-    position: relative; min-width: 0; padding: 2px 0 2px 12px;
-    font-size: 15px; line-height: 1.6; letter-spacing: 1.5px; color: var(--brown);
+    position: relative; min-width: 0; padding: 3px 0 3px 12px;
+    font-size: 16px; line-height: 1.6; letter-spacing: 1.5px; color: var(--brown);
   }
   .artifact-effects .row-k::before {
     content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 2px;
     border-radius: 2px; background: var(--line-deep);
   }
   /* 正文是这张卡的核心信息（图鉴主要看套装效果怎么触发、加什么），
-     字号从 14.5 提到 17px、行距 1.85，长句的节奏更接近正文字号而不是注释 */
-  .artifact-effects .row-v { font-size: 17px; line-height: 1.85; color: var(--ink); }
+     字号从 17 提到 19px、颜色用正文墨色：四件套常有三四行长句，
+     17px 在横版 1280 宽里显得过于细密，读起来费眼 */
+  .artifact-effects .row-v { font-size: 19px; line-height: 1.8; color: var(--ink); }
 
   .head { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 
@@ -412,7 +413,7 @@
   html[data-mode="wide"] .drop-item { gap: 4px; padding: 5px 2px; }
   html[data-mode="wide"] .main.monster .resist, html[data-mode="wide"] .main.monster .moves { padding-top: 10px; padding-bottom: 10px; }
   html[data-mode="wide"] .main.monster .move { padding: 2px 9px; font-size: 12.5px; }
-  .drop-item .icon-name { font-size: 11.5px; text-align: center; line-height: 1.35; color: var(--ink-soft); }
+  .drop-item .icon-name { font-size: 14px; text-align: center; line-height: 1.35; color: var(--ink); }
 
   /* ── 食物：左「菜肴档案」右「料理数据」，各一张整卡，不再拆成碎盒 ── */
   .dossier { display: flex; flex-direction: column; }
@@ -432,7 +433,7 @@
      回落到观测枢合成图时，图本身自带品质底，去掉容器底色也不会显得两层框 */
   .dish-item .tile { width: 62px; height: 62px; background: transparent; box-shadow: none; }
   .dish-item .tile img { object-fit: contain; filter: drop-shadow(0 3px 7px rgba(40, 60, 90, .22)); }
-  .dish-item .icon-name { font-size: 12px; text-align: center; line-height: 1.4; color: var(--ink-soft); }
+  .dish-item .icon-name { font-size: 14px; text-align: center; line-height: 1.4; color: var(--ink); }
 
   .recipe { display: flex; flex-direction: column; justify-content: center; }
   .recipe .fit { display: flex; flex-direction: column; gap: 2px; }
@@ -445,7 +446,7 @@
   .mat-grid { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 10px 12px; }
   .mat-item { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 8px 4px; border-radius: 8px; background: var(--slot-bg); }
   .mat-item .tile { width: 60px; height: 60px; }
-  .mat-item .icon-name { font-size: 12px; text-align: center; line-height: 1.4; color: var(--ink-soft); }
+  .mat-item .icon-name { font-size: 14.5px; text-align: center; line-height: 1.4; color: var(--ink); }
 
   /* 底部整行：圣遗物部件 / 原魔掉落 */
   .bottom { position: relative; flex: none; display: flex; flex-direction: column; gap: 18px; margin-top: 18px; }
@@ -539,7 +540,7 @@
   .round .tile, .tile.round { border-radius: 50%; background: var(--round-bg); }
   .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .tile .num { position: absolute; right: -20px; bottom: 7px; width: 66px; transform: rotate(-45deg); background: var(--num-bg); color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center; }
-  .icon-name { margin-top: 4px; font-size: 12px; line-height: 1.3; text-align: center; color: var(--ink-soft); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .icon-name { margin-top: 5px; font-size: 14px; line-height: 1.35; text-align: center; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .tags { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
   .tag { padding: 4px 16px; border: 1px solid var(--line-deep); border-radius: 4px; background: var(--card); color: var(--brown); font-size: 16px; }
 
