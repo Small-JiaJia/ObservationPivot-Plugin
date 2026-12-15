@@ -20,7 +20,7 @@ export class Update extends plugin {
       event: 'message',
       priority: -20,
       rule: [
-        { reg: '^#(强制)?更新图鉴$', fnc: 'update' }
+        { reg: '^#(强制)?更新图鉴$', fnc: 'update', permission: 'master' }
       ]
     })
   }

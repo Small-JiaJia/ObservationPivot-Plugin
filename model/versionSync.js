@@ -71,13 +71,24 @@ function render (data) {
   return `${header}\n\n${blocks.join('\n')}\n`
 }
 
+/** 同一游戏同时只允许一次同步：并发跑会各自读到旧文件、写出不同结果，后写的覆盖先写的 */
+const syncJobs = new Map()
+
 /**
  * 联网检查 genshin-db 有没有更新，有变化才重写本地文件；
  * 拉取失败（离线、被墙）只记日志，不影响插件正常查询——查询时照样能用上一次同步到的数据；一次都没同步成功过的话，
  * 分类列表里的版本分组会先显示成「未收录版本」，不影响条目本身的查询。
  * 返回 { changed, added: { 分类: 新增条数 }, totalAdded }：added 只统计新出现的名称，已有名称改了版本号不算在内。
  */
-export async function syncVersions (game) {
+export function syncVersions (game) {
+  const running = syncJobs.get(game)
+  if (running) return running
+  const job = doSyncVersions(game).finally(() => { if (syncJobs.get(game) === job) syncJobs.delete(game) })
+  syncJobs.set(game, job)
+  return job
+}
+
+async function doSyncVersions (game) {
   const file = versionsFile(game)
   const prev = readYaml(file)
 
@@ -122,8 +133,11 @@ export async function syncVersions (game) {
   const prevRaw = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
   if (next === prevRaw) return { changed: false, added: {}, totalAdded: 0, failed }
 
+  // 原子写：先写临时文件再 rename，避免同步中途崩溃/手动同步撞上定时同步时留下半截 yaml
   ensureDir(path.dirname(file))
-  fs.writeFileSync(file, next)
+  const tmp = `${file}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, next)
+  fs.renameSync(tmp, file)
   return { changed: true, added, totalAdded, failed }
 }
 
@@ -136,7 +150,10 @@ export function formatSyncResult ({ changed, added, totalAdded, failed = [] }) {
   return [`版本表已更新，本次新增 ${totalAdded} 条${note}`, ...lines]
 }
 
-/** 每天固定时间自动检查一次；启动后先等一会再查一次，不用等到当天零点 */
+/**
+ * 每天固定时间自动检查一次；启动后先等一会再查一次，不用等到当天零点。
+ * 返回 stop()：清掉本函数注册的全部定时器，供进程退出/热重载时释放。
+ */
 export function scheduleVersionSync (game, hour = 0) {
   const check = () => syncVersions(game)
     .then(r => { if (r.changed) logger.mark(`[${pluginName}] ${formatSyncResult(r).join('\n')}`) })
@@ -146,11 +163,22 @@ export function scheduleVersionSync (game, hour = 0) {
   const next = new Date(now)
   next.setHours(hour, 0, 0, 0)
   if (next <= now) next.setDate(next.getDate() + 1)
-  // unref：这几个定时器不该单独撑着进程不退出，Yunzai 本身的消息监听会让进程正常常驻
-  setTimeout(() => {
-    check()
-    setInterval(check, 86400000).unref()
-  }, next - now).unref()
 
-  setTimeout(check, 60000).unref()
+  let daily = null
+  // unref：这几个定时器不该单独撑着进程不退出，Yunzai 本身的消息监听会让进程正常常驻
+  const first = setTimeout(() => {
+    check()
+    daily = setInterval(check, 86400000)
+    daily.unref?.()
+  }, next - now)
+  first.unref?.()
+
+  const startup = setTimeout(check, 60000)
+  startup.unref?.()
+
+  return () => {
+    clearTimeout(first)
+    clearTimeout(startup)
+    if (daily) clearInterval(daily)
+  }
 }

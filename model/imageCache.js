@@ -148,11 +148,16 @@ let clearJob = null
  * 手写的 Linux 风格 5 段（分 时 日 月 周）/ 6 段（秒 分 时 日 月 周）也照样能用
  */
 export async function scheduleImageClear (game) {
-  clearJob?.cancel()
-  clearJob = null
   const raw = String(getConfig().imageCacheCron ?? '').trim()
   const parsed = normalizeCron(raw)
-  if (!parsed) return
+  if (!parsed) {
+    clearJob?.cancel()
+    clearJob = null
+    return
+  }
+  // 先把依赖 import 好、配置解析好，再去取消旧 job；
+  // 否则「启动调用」和「锅巴保存配置」并发时，两个调用可能在 import 前先后 cancel，
+  // 却各自 schedule 出新 job，最后留下两个定时任务。generation 令牌保证只有最后一次生效。
   let schedule
   try {
     schedule = (await import('node-schedule')).default
@@ -160,13 +165,22 @@ export async function scheduleImageClear (game) {
     logger.warn(`[${pluginName}] 找不到 node-schedule，图片缓存定时清理不生效：${err.message}`)
     return
   }
-  clearJob = schedule.scheduleJob(parsed.cron, () => {
+  const gen = ++scheduleImageClear.gen
+  clearJob?.cancel()
+  clearJob = null
+  const job = schedule.scheduleJob(parsed.cron, () => {
+    if (gen !== scheduleImageClear.gen) return // 已被后来的一次调用取代（防御性，cancel 正常已挡住）
     if (!yearMatches(parsed.year, new Date().getFullYear())) return
     const n = clearImages(game)
     logger.mark(`[${pluginName}] 定时清理图片缓存：清掉 ${n} 条，下次查询时重新生成`)
   })
-  if (!clearJob) logger.warn(`[${pluginName}] 图片缓存定时清理的 cron 表达式无效：${raw}（转换后 ${parsed.cron}）`)
+  if (!job) {
+    logger.warn(`[${pluginName}] 图片缓存定时清理的 cron 表达式无效：${raw}（转换后 ${parsed.cron}）`)
+    return
+  }
+  clearJob = job
 }
+scheduleImageClear.gen = 0
 
 /** 删掉不在目录里的条目的图片（excludeCategories 新屏蔽的分类、观测枢下架的条目）；返回删掉的文件夹数 */
 export function pruneImages (game, keepIds) {

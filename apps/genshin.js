@@ -16,13 +16,22 @@ const prefetchDishes = index => Promise.resolve(index || source.getIndex())
   .then(list => source.prefetchDishes(list, dishNames))
   .catch(err => logger.warn(`[${pluginName}] 特色料理索引补全失败：${err.message}`))
 source.onRefresh = prefetchDishes
-setTimeout(prefetchDishes, 15000)
+
+/** 启动后延迟跑一次。unref：没有其它事件源时别让它单独撑着进程（真正靠消息监听常驻的是 Yunzai） */
+const prefetchTimer = setTimeout(prefetchDishes, 15000)
+prefetchTimer.unref?.()
 
 /** 每天后台自动从 genshin-db 同步一次武器/圣遗物/食物的上线版本；启动后也会先跑一次，日志打到控制台 */
-scheduleVersionSync(GAME)
+const stopVersionSync = scheduleVersionSync(GAME)
 
 /** 按 imageCacheCron 定时清空图片缓存（锅巴保存配置后会重新排一次） */
 scheduleImageClear(GAME)
+
+/** 进程退出时释放启动时注册的后台定时器（正常退出下是兜底，热重载时才有实际意义） */
+process.once('exit', () => {
+  clearTimeout(prefetchTimer)
+  stopVersionSync?.()
+})
 
 /** 目录派生的查找表（id → 条目、规范化标题 → 条目），按目录对象缓存，避免每条消息都遍历全部标题 */
 const indexCache = new WeakMap()
@@ -98,6 +107,35 @@ function mayHit (q, index, plain) {
   if (!k) return false
   if (indexMaps(index).byTitle.has(k) || dishAliases(index).has(k)) return true
   return getAliases(GAME).has(k) && !(plain && getWeakAliases(GAME).has(k))
+}
+
+/**
+ * queryBare 的零成本前置门：从「已经在内存里的目录/别名/料理」建一个规范化候选集合，
+ * 只回答「这条消息有没有可能是图鉴条目」，绝不做 IO（不读盘、不发请求）。
+ * 候选集合跟随目录数组对象，目录刷新后自动重建；特色料理索引是后台逐步补全的，
+ * 用 done 数量+名字数量的签名让它跟着失效。
+ */
+let bareCandidates = null
+let bareCandidatesIndex = null
+let bareCandidatesSig = ''
+function isBareCandidate (raw) {
+  const k = norm(raw)
+  if (!k) return false
+  const index = source.index
+  if (!index) return false // 目录还没进内存：不进入 bare 路径，避免触发同步拉取
+
+  const d = source.loadDishes()
+  const sig = `${d.done.size}|${Object.keys(d.names).length}`
+  // 目录按数组对象身份失效（刷新后是新数组，即使条目数不变也重建）；料理索引按进度签名失效
+  if (!bareCandidates || bareCandidatesIndex !== index || bareCandidatesSig !== sig) {
+    const set = new Set(index.map(e => norm(e.title)))
+    for (const name of Object.keys(d.names)) set.add(norm(name))
+    for (const alias of getAliases(GAME).keys()) set.add(alias)
+    bareCandidates = set
+    bareCandidatesIndex = index
+    bareCandidatesSig = sig
+  }
+  return bareCandidates.has(k)
 }
 
 /** Atlas 等插件自己的「图鉴」管理指令，不当作查询 */
@@ -365,6 +403,14 @@ export class ObcGenshin extends plugin {
     // e.msg 不是字符串时（比如纯图片/卡片消息），正则 test() 会把它当成字符串 "undefined"/"null" 误匹配上这条兜底规则
     if (typeof this.e.msg !== 'string') return false
     if (!getConfig().bareMatch) return false
+
+    // 零成本前置门：bare 消息必须先过一次内存快照，只有「可能是条目名/别名/料理名」才继续走 getIndex。
+    // 快照跟着目录数组对象走（WeakMap），目录刷新后自然重建；不在快照里就直接放行给后续插件，
+    // 冷启动/目录过期时「好的」「在吗」这类短消息不会再同步等一次 7MB 目录读取或网络拉取。
+    // 注意：这里只做「可能是」，真正的精确/别名判定仍在 query() 里，不改变 #精确命中 的行为。
+    const hit = isBareCandidate(this.e.msg)
+    if (!hit) return false
+
     return this.query(this.e.msg.replace(/^[#/]/, ''), { bare: true, plain: !/^[#/]/.test(this.e.msg) })
   }
 
