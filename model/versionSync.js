@@ -9,27 +9,58 @@ import { pluginRoot, pluginName, ensureDir, readYaml } from './config.js'
  */
 const SOURCES = { weapons: '武器', artifacts: '圣遗物', foods: '食物', enemies: '敌人', materials: '背包' }
 
-/** 两个镜像轮流试，国内直连 GitHub 不稳的话走 jsdelivr */
+/**
+ * 镜像轮流试。国内直连 GitHub Raw 常常十几秒甚至超时，jsDelivr 系国内 CDN 快得多；
+ * 各镜像单次超时不同：jsDelivr 系 8 秒还不动就换下一个，Raw 慢但偶尔是唯一能通的，给 15 秒。
+ */
 const MIRRORS = [
-  p => `https://raw.githubusercontent.com/theBowja/genshin-db/main/src/data/${p}`,
-  p => `https://cdn.jsdelivr.net/gh/theBowja/genshin-db@main/src/data/${p}`
+  { url: p => `https://cdn.jsdelivr.net/gh/theBowja/genshin-db@main/src/data/${p}`, timeout: 8000 },
+  { url: p => `https://testingcf.jsdelivr.net/gh/theBowja/genshin-db@main/src/data/${p}`, timeout: 8000 },
+  { url: p => `https://gcore.jsdelivr.net/gh/theBowja/genshin-db@main/src/data/${p}`, timeout: 8000 },
+  { url: p => `https://raw.githubusercontent.com/theBowja/genshin-db/main/src/data/${p}`, timeout: 15000 }
 ]
 
+/** 单个文件尝试全部镜像的总预算：避免最后一个镜像拖到 8×3+15 秒 */
+const FETCH_BUDGET = 25000
+/** 同时在飞的请求上限：10 个文件一起打会把本来就慢的连接挤到超时，限成 4 个反而更快也更容易成功 */
+const MAX_CONCURRENT = 4
+
+let active = 0
+const waiting = []
+function runLimited (task) {
+  return new Promise((resolve, reject) => {
+    const start = () => {
+      active += 1
+      Promise.resolve().then(task).then(resolve, reject).finally(() => {
+        active -= 1
+        waiting.shift()?.()
+      })
+    }
+    if (active < MAX_CONCURRENT) start()
+    else waiting.push(start)
+  })
+}
+
 async function fetchJson (relPath) {
+  const deadline = Date.now() + FETCH_BUDGET
   let lastErr
   for (const mirror of MIRRORS) {
+    const left = deadline - Date.now()
+    if (left < 500) break
     try {
-      const res = await fetch(mirror(relPath), { signal: AbortSignal.timeout(15000) })
-      if (!res.ok) throw new Error(`HTTP ${res.status}`)
-      return await res.json()
+      return await runLimited(async () => {
+        const res = await fetch(mirror.url(relPath), { signal: AbortSignal.timeout(Math.min(mirror.timeout, left)) })
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        return await res.json()
+      })
     } catch (err) {
       lastErr = err
     }
   }
-  throw lastErr
+  throw lastErr || new Error('镜像全部尝试超时')
 }
 
-async function loadCategory (dir) {
+async function loadCategoryOnce (dir) {
   const [idx, ver] = await Promise.all([
     fetchJson(`index/ChineseSimplified/${dir}.json`),
     fetchJson(`version/${dir}.json`)
@@ -40,6 +71,20 @@ async function loadCategory (dir) {
     if (name && version) out[name] = String(version)
   }
   return out
+}
+
+/** 一轮镜像全挂后再隔 1.5 秒重试一轮：偶发的网络抖动/连接被重置能自己恢复，不用等到第二天再同步 */
+async function loadCategory (dir) {
+  try {
+    return await loadCategoryOnce(dir)
+  } catch (firstErr) {
+    await new Promise(resolve => setTimeout(resolve, 1500))
+    try {
+      return await loadCategoryOnce(dir)
+    } catch (err) {
+      throw err || firstErr
+    }
+  }
 }
 
 /**
@@ -67,7 +112,15 @@ function render (data) {
     '# 这个文件是插件运行时自动生成/同步的（#图鉴更新 / #更新图鉴目录，或者每天自动同步），不要手改，改了也会被覆盖；',
     '# 自己要补充或修正的写到 config/version/gs.yaml，格式一样，不会被这个文件覆盖'
   ].join('\n')
-  const blocks = Object.entries(data).map(([label, map]) => block(label, map))
+  // 分类顺序必须固定成 SOURCES 的顺序：data 是并发拉取后按完成先后塞进去的，
+  // 直接 Object.entries 的话每次完成顺序都可能不同，渲染文本跟着变 ——
+  // 哪怕内容一个字没改，也会被当成「有更新」重写文件并误报「修正了版本号」。
+  const order = Object.values(SOURCES)
+  const labels = [
+    ...order.filter(label => label in data),
+    ...Object.keys(data).filter(label => !order.includes(label))
+  ]
+  const blocks = labels.map(label => block(label, data[label]))
   return `${header}\n\n${blocks.join('\n')}\n`
 }
 
@@ -94,10 +147,10 @@ async function doSyncVersions (game) {
 
   const data = {}
   const failed = []
-  // 5 个分类各要拉 2 个文件，串行就是 10 次往返；它们互不依赖，
-  // 并发后总耗时等于最慢的那一个（弱网下能从十几秒降到两三秒）。
+  // 5 个分类各要拉 2 个文件，互不依赖；实际并发由 fetchJson 里的全局请求池限制（最多 4 个），
+  // 弱网下不再 10 个连接互相挤到超时。镜像和重试策略也都在 fetchJson / loadCategory 里。
   // 这里拉的是 GitHub Raw / jsDelivr，不是米游社官方接口，不涉及账号或 IP 风控；
-  // 每天只跑一次、总共 10 个请求，并发量对 CDN 而言可以忽略。
+  // 每天只跑一次、总共 10 个文件，请求量对 CDN 而言可以忽略。
   await Promise.all(Object.entries(SOURCES).map(async ([dir, label]) => {
     try {
       data[label] = await loadCategory(dir)
