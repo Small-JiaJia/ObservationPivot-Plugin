@@ -1,5 +1,6 @@
 import { esc, strip, isUrl } from './html.js'
 import { sanitizeHtml } from './sanitize.js'
+import { highlightNumbers } from './highlight.js'
 import { pluginName } from './config.js'
 
 /** 卡片解析遇到坏数据时跳过的细节，统一按项目的 logger 写法留痕 */
@@ -7,15 +8,15 @@ const debugLog = msg => logger.debug(`[${pluginName}] ${msg}`)
 
 const flat = x => (x && typeof x === 'object' && !Array.isArray(x) && 'value' in x) ? [].concat(x.value ?? []).join('') : x
 
-/** 正文清洗：去掉内联样式和高亮标记，统一交给模板排版 */
+/** 正文清洗：去掉内联样式和高亮标记，统一交给模板排版；数值按主题色高亮（已有 .hl/b 不重复处理） */
 function clean (html) {
-  return sanitizeHtml(html)
+  return highlightNumbers(sanitizeHtml(html)
     .replace(/<sup\b[^>]*>[\s\S]*?<\/sup>/gi, '')
     .replace(/<\/?(html|head|body)\b[^>]*>/gi, '')
     .replace(/\sstyle="[^"]*"/gi, '')
     .replace(/<\/?(mark|span|a)\b[^>]*>/gi, '')
     .replace(/<p[^>]*>(\s|&nbsp;|<br[^>]*>)*<\/p>/gi, '')
-    .trim()
+    .trim())
 }
 
 const STAR_WORDS = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5 }

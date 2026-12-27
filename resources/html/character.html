@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN"{{if skin}} data-skin="{{skin}}"{{/if}}>
+<html lang="zh-CN"{{if skin}} data-skin="{{skin}}"{{/if}}{{if rarity}} data-rarity="{{rarity}}"{{/if}}>
 <head>
 <meta charset="utf-8">
 <script>
@@ -60,6 +60,20 @@
     --dish-bg: #DCEBF7;
   }
 
+  /* ── 星级主题色（r1~r5）：品牌栏 / 头部线随星级切换 ── */
+  :root {
+    --r1: #8D96A3; --r1-d: #5A6472;
+    --r2: #4F9C6D; --r2-d: #2E6B49;
+    --r3: #3F88C4; --r3-d: #235D8D;
+    --r4: #8E66C7; --r4-d: #5D3E92;
+    --r5: #C6923C; --r5-d: #86581B;
+  }
+  html[data-rarity="1"] { --rar: var(--r1); --rar-d: var(--r1-d); }
+  html[data-rarity="2"] { --rar: var(--r2); --rar-d: var(--r2-d); }
+  html[data-rarity="3"] { --rar: var(--r3); --rar-d: var(--r3-d); }
+  html[data-rarity="4"] { --rar: var(--r4); --rar-d: var(--r4-d); }
+  html[data-rarity="5"] { --rar: var(--r5); --rar-d: var(--r5-d); }
+
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--bg); }
   body { font-family: var(--sans); color: var(--ink); font-size: 18px; line-height: 1.7; -webkit-font-smoothing: antialiased; }
@@ -73,7 +87,7 @@
   .body { display: flex; flex-direction: column; gap: 14px; padding: 14px 28px 0; }
 
   /* ══════════ 头部：左侧竖线 + 大标题 + 右侧星标 ══════════ */
-  .head { position: relative; padding: 18px 28px 15px; overflow: hidden; }
+  .head { position: relative; padding: 18px 28px 15px; overflow: hidden; border-bottom: 3px solid var(--rar, var(--accent)); }
   .head::before { content: ""; position: absolute; inset: 0;
     background: linear-gradient(180deg, var(--slot), transparent 86%); pointer-events: none; }
   .head::after { content: ""; position: absolute; left: 28px; top: 24px; bottom: 20px; width: 3px;
@@ -88,12 +102,12 @@
   .head-r { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
   .stars { display: flex; gap: 3px; }
   .stars svg { width: 24px; height: 24px; filter: drop-shadow(0 1px 2px rgba(180, 120, 0, .28)); }
-  .head-brand { font-size: 12.5px; letter-spacing: 2px; color: var(--ink-soft); opacity: .8; }
+  .head-brand { font-size: 12.5px; letter-spacing: 2px; color: var(--rar-d, var(--ink-soft)); opacity: .9; }
 
   /* 分隔装饰 */
   .rule { display: flex; align-items: center; gap: 8px; padding: 0 28px; }
   .rule i { flex: 1; height: 1px; background: linear-gradient(90deg, transparent, var(--line-deep), transparent); }
-  .rule b { width: 6px; height: 6px; background: var(--accent); opacity: .45; transform: rotate(45deg); flex: none; }
+  .rule b { width: 6px; height: 6px; background: var(--rar, var(--accent)); opacity: .65; transform: rotate(45deg); flex: none; }
 
   /* CV：中日英韩四国标签 */
   .cv-row { display: flex; flex-wrap: wrap; gap: 6px 8px; }
@@ -227,6 +241,7 @@
   .skill-desc p { margin: 0 0 .38em; } .skill-desc p:last-child { margin-bottom: 0; }
   .skill-desc.long { column-count: 2; column-gap: 22px; }
   .skill-desc b { color: var(--accent); }
+  .skill-desc .hl { color: var(--accent); font-weight: 700; }
 
   table.scale { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: 12.5px; }
   table.scale th, table.scale td { padding: 4px 5px; text-align: center; border-bottom: 1px solid var(--line); }
@@ -263,7 +278,7 @@
           {{each stars}}<svg viewBox="-16 -16 32 32"><path d="M0 -14 L4.1 -5.6 L13.3 -4.3 L6.7 2.1 L8.2 11.3 L0 7 L-8.2 11.3 L-6.7 2.1 L-13.3 -4.3 L-4.1 -5.6Z" fill="url(#gold)" stroke="#F4B21A" stroke-width="2" stroke-linejoin="round"/></svg>{{/each}}
         </div>
         {{/if}}
-        <span class="head-brand">观测枢 · 角色图鉴</span>
+        <span class="head-brand">米游社观测枢 · 原神图鉴</span>
       </div>
     </div>
   </div>
@@ -369,7 +384,7 @@
         <div class="head-name"><h1>战斗天赋</h1><span class="head-no">{{name}}</span></div>
         <div class="head-sub">普通攻击 / 元素战技 / 元素爆发</div>
       </div>
-      <div class="head-r"><span class="head-brand">观测枢 · 角色图鉴</span></div>
+      <div class="head-r"><span class="head-brand">米游社观测枢 · 原神图鉴</span></div>
     </div>
   </div>
   <div class="rule"><i></i><b></b><i></i></div>
@@ -402,7 +417,7 @@
         <div class="head-name"><h1>固有天赋</h1><span class="head-no">{{name}}</span></div>
         <div class="head-sub">突破天赋 / 固有天赋</div>
       </div>
-      <div class="head-r"><span class="head-brand">观测枢 · 角色图鉴</span></div>
+      <div class="head-r"><span class="head-brand">米游社观测枢 · 原神图鉴</span></div>
     </div>
   </div>
   <div class="rule"><i></i><b></b><i></i></div>

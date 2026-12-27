@@ -1,8 +1,9 @@
 import { strip } from './html.js'
 import { sanitizeHtml } from './sanitize.js'
+import { highlightNumbers } from './highlight.js'
 import { tagRarity, formatNum } from './weapon.js'
 
-const clean = s => sanitizeHtml(String(s ?? ''))
+const clean = s => highlightNumbers(sanitizeHtml(String(s ?? '')))
 const flat = x => Array.isArray(x) ? x.join('') : (x ?? '')
 /** 天赋描述常是带字面 \n 换行的整段纯文本（不是 <p> 分段），先转成 <br> 再清洗 */
 const richify = s => clean(String(s ?? '').replace(/\n{2,}/g, '<br><br>').replace(/\n/g, '<br>'))

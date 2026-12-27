@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN"{{if skin}} data-skin="{{skin}}"{{/if}}>
+<html lang="zh-CN"{{if skin}} data-skin="{{skin}}"{{/if}}{{if rarity}} data-rarity="{{rarity}}"{{/if}}>
 <head>
 <meta charset="utf-8">
 <script>
@@ -128,6 +128,20 @@
     --foot-dm: rgba(62, 143, 196, .70);
   }
 
+  /* ── 星级主题色（r1~r5）：按条目星级切换主色，五个档位与游戏内品质色一致 ── */
+  :root {
+    --r1: #8D96A3; --r1-d: #5A6472;
+    --r2: #4F9C6D; --r2-d: #2E6B49;
+    --r3: #3F88C4; --r3-d: #235D8D;
+    --r4: #8E66C7; --r4-d: #5D3E92;
+    --r5: #C6923C; --r5-d: #86581B;
+  }
+  html[data-rarity="1"] { --blue: var(--r1); --blue-deep: var(--r1-d); --blue-mid: var(--r1); --hl: var(--r1-d); }
+  html[data-rarity="2"] { --blue: var(--r2); --blue-deep: var(--r2-d); --blue-mid: var(--r2); --hl: var(--r2-d); }
+  html[data-rarity="3"] { --blue: var(--r3); --blue-deep: var(--r3-d); --blue-mid: var(--r3); --hl: var(--r3-d); }
+  html[data-rarity="4"] { --blue: var(--r4); --blue-deep: var(--r4-d); --blue-mid: var(--r4); --hl: var(--r4-d); }
+  html[data-rarity="5"] { --blue: var(--r5); --blue-deep: var(--r5-d); --blue-mid: var(--r5); --hl: var(--r5-d); }
+
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--sky); }
   body { font-family: var(--sans); color: var(--ink); font-size: 18px; line-height: 1.65; }
@@ -224,6 +238,8 @@
 
   .skill { padding: 15px 22px 16px; }
   .skill .sec-head h2 { font-size: 20px; letter-spacing: 1px; }
+  .refine-tag { flex: none; padding: 1px 9px; border: 1px solid var(--panel-bd); border-radius: 10px;
+    font-size: 11px; line-height: 1.7; letter-spacing: .5px; color: var(--blue-deep); background: var(--type-bg); }
   .skill-body { margin-top: 9px; font-size: 20px; line-height: 1.78; color: var(--ink-2); overflow-wrap: anywhere; }
   .skill-body p { margin: 0; }
   .skill-body p + p { margin-top: 8px; }
@@ -330,7 +346,7 @@
     <div class="crumb">
       {{if type}}<span class="type">{{type}}</span>{{/if}}
       <span class="line"></span>
-      <span class="brand">观测枢</span>
+      <span class="brand">米游社观测枢 · 原神图鉴</span>
     </div>
     <div class="identity">
       <h1 class="title">{{name}}</h1>
@@ -430,7 +446,7 @@
       {{if skillName || skillDesc}}
       <div class="panel skill">
         <div class="sec-head">
-          <i class="dm"></i><h2>{{skillName || '技能效果'}}</h2><span class="line"></span>
+          <i class="dm"></i><h2>{{skillName || '技能效果'}}</h2>{{if refineLabel}}<span class="refine-tag">{{refineLabel}}</span>{{/if}}<span class="line"></span>
         </div>
         {{if skillDesc}}<div class="skill-body">{{@ skillDesc}}</div>{{/if}}
       </div>
@@ -440,7 +456,7 @@
 
   {{if materials.length}}
   <section class="panel materials-panel">
-    <div class="sec-head"><i class="dm"></i><h2>升级材料</h2><span class="line"></span>{{if days}}<span class="note">{{days}}</span>{{/if}}</div>
+    <div class="sec-head"><i class="dm"></i><h2>升级材料</h2><span class="line"></span>{{if seriesTitle}}<span class="note">{{seriesTitle}}</span>{{/if}}{{if days}}<span class="note">{{days}}</span>{{/if}}</div>
     <div class="materials-grid" style="--mat-cols:{{matCols || 4}}">
       {{each materials m}}
       <div class="mat-item">

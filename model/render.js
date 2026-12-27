@@ -4,7 +4,10 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { getConfig, pluginRoot, pluginName } from './config.js'
 import { sanitizeHtml } from './sanitize.js'
-import { extractWeapon, materialDays, matColumns, statPanel } from './weapon.js'
+import { highlightNumbers } from './highlight.js'
+import { refineInfo } from './refine.js'
+import { materialSeries } from './materials.js'
+import { extractWeapon, statPanel, matColumns } from './weapon.js'
 import { extractCharacter } from './character.js'
 import { layoutCard } from './card-layout.js'
 import { monsterStats, itemIcon } from './nanoka.js'
@@ -26,12 +29,51 @@ export async function getRenderer () {
   return renderer
 }
 
-// 同一时间只渲染一张，4G 内存的机器别让 Chromium 开太多页
-let queue = Promise.resolve()
+// 全局最多同时渲染几张（默认 2），避免 4G 内存机器上 Chromium 同时开太多页
+const pendingJobs = []
+let runningJobs = 0
+const maxConcurrent = () => {
+  const n = Number(getConfig().render?.maxConcurrent)
+  return Number.isFinite(n) && n > 0 ? Math.min(4, Math.floor(n)) : 2
+}
 function enqueue (fn) {
-  const job = queue.then(fn, fn)
-  queue = job.catch(() => {})
-  return job
+  return new Promise((resolve, reject) => {
+    const run = async () => {
+      runningJobs++
+      try {
+        resolve(await fn())
+      } catch (err) {
+        reject(err)
+      } finally {
+        runningJobs--
+        while (pendingJobs.length && runningJobs < maxConcurrent()) pendingJobs.shift().run()
+      }
+    }
+    if (runningJobs < maxConcurrent()) run()
+    else pendingJobs.push({ run })
+  })
+}
+
+/** 活跃出图槽位：按「会话+词条」去重，全局同时最多 maxConcurrent 个 */
+const activeSlots = new Map()
+export function acquireRenderSlot (session, entryKey) {
+  const max = maxConcurrent()
+  const key = `${session}|${entryKey}`
+  for (const slot of activeSlots.values()) {
+    if (slot.key === key) return { ok: false, reason: 'duplicate' }
+  }
+  if (activeSlots.size >= max) return { ok: false, reason: 'busy' }
+  const token = Symbol(key)
+  activeSlots.set(token, { key })
+  let released = false
+  return {
+    ok: true,
+    release () {
+      if (released) return
+      released = true
+      activeSlots.delete(token)
+    }
+  }
 }
 
 const inflight = new Map()
@@ -78,7 +120,7 @@ function pickSections (content, r = {}) {
   return secs
     .filter(s => !exclude.some(k => s.name.includes(k)))
     .slice(0, r.maxSections || 12)
-    .map(s => ({ name: /^页签\d*$/.test(s.name) ? '' : s.name, html: sanitizeHtml(s.text) }))
+    .map(s => ({ name: /^页签\d*$/.test(s.name) ? '' : s.name, html: highlightNumbers(sanitizeHtml(s.text)) }))
 }
 
 /** 分段里的纯文字量，用来估这一页会有多长（标签、空白都不算） */
@@ -264,6 +306,7 @@ function buildPagesHtml (pages, { title, summary, icon, tags, time }) {
         ${tags.starText ? `<div class="stars">${esc(tags.starText)}</div>` : ''}
         <h1 class="title">${esc(title)}</h1>
         <div class="sub">
+          <span class="brand">米游社观测枢 · 原神图鉴</span>
           ${tags.crumb ? `<span class="crumb">${esc(tags.crumb)}</span>` : ''}
           ${(tags.chips || []).map(c => `<span class="chip${c.accent ? ' el' : ''}">${esc(c.text)}</span>`).join('')}
         </div>
@@ -641,10 +684,15 @@ async function renderEntryNow (gameKey, entry, content, { onStart, dish, iconOf 
     const rate = weapon.rate || Number(String((entry.tags || []).find(t => t.k === '武器星级')?.v || '').match(/\d/)?.[0]) || 0
     // 武器名用汉仪文黑（原神 UI 用的就是这一系），本机没有该文件时模板会回退系统字体
     const fontFile = path.resolve(process.cwd(), 'resources/common/font/HYWH-65W.woff')
+    const refine = refineInfo(weapon.skillDesc || '', weapon.skillHtml || '')
+    const series = materialSeries(weapon.materials || [], wc.domainDays)
     view = {
       ...weapon,
+      skillDesc: highlightNumbers(refine.html),
+      refineLabel: refine.label,
       type: wtype,
       rate,
+      rarity: String(Math.min(5, Math.max(1, rate || 1))),
       base,
       fontUrl: fs.existsSync(fontFile) ? pathToFileURL(fontFile).href : '',
       // 双主题：parchment（羊皮纸+暗金）/ azure（蓝白），配置留空即随机
@@ -666,7 +714,8 @@ async function renderEntryNow (gameKey, entry, content, { onStart, dish, iconOf 
       // 材料列数：按数量选一个能整除的列数，别让最后一行空出半排。
       // 12 个 → 4 列 3 行（正好铺满）；10 个 → 5 列 2 行；9 个 → 3 列 3 行
       matCols: matColumns((weapon.materials || []).length),
-      days: materialDays(weapon.materials, wc.domainDays),
+      days: series.days,
+      seriesTitle: series.title,
       obtainWide: String(weapon.obtain || '').length > 6,
       time: '',
       entryId: entry.id
@@ -711,6 +760,7 @@ async function renderEntryNow (gameKey, entry, content, { onStart, dish, iconOf 
         return { ...c, icon: local || c.icon, localIcon: !!local, plainName }
       }),
       stars: Array.from({ length: Math.min(character.star || 0, 5) }, (_, i) => i),
+      rarity: String(Math.min(5, Math.max(1, character.star || Number(String((entry.tags || []).find(t => t.k === '星级')?.v || '').match(/[1-5]/)?.[0]) || 5))),
       // 角色卡也支持双主题，配置留空即随机
       skin: pickSkin(cc.skin),
       width: SIZE.character,
@@ -741,6 +791,7 @@ async function renderEntryNow (gameKey, entry, content, { onStart, dish, iconOf 
       fontUrl: fs.existsSync(fontFile) ? pathToFileURL(fontFile).href : '',
       // 双主题：parchment（羊皮纸+暗金）/ azure（蓝白），配置留空即随机
       skin: pickSkin(cc.skin),
+      rarity: card.stars ? String(Math.min(5, Math.max(1, card.stars))) : '',
       stars: Array.from({ length: Math.min(card.stars || 0, 5) }, (_, i) => i),
       summary: card.summary || '',
       art: card.art || null,
@@ -777,6 +828,7 @@ async function renderEntryNow (gameKey, entry, content, { onStart, dish, iconOf 
       }))),
       pageHtml: buildPagesHtml(pages, { title, summary, icon, tags, time: timeText }),
       pageCount: pages.length,
+      rarity: tags.stars ? String(Math.min(5, Math.max(1, tags.stars))) : '',
       entryId: entry.id
     }
   }

@@ -12,6 +12,7 @@ const schemas = [
   { component: 'Divider', label: '基础设置' },
   { field: 'priority', label: '插件优先级', component: 'InputNumber', bottomHelpMessage: '数字越小越先响应，默认 -100（比喵喵插件的默认优先级低很多）；修改后需重启', componentProps: { placeholder: '-100' } },
   { field: 'bareMatch', label: '直接查询', component: 'Switch', bottomHelpMessage: '开启后不带“图鉴”也能查，如 #护摩之杖、护摩之杖' },
+  { field: 'yieldPlugins', label: '让行插件名单', component: 'GTags', bottomHelpMessage: '名单里的插件目录名（如 genshin）的业务命令命中消息时，图鉴自动让行不抢答；留空表示完全不让行', componentProps: { allowAdd: true, allowDel: true } },
   { field: 'renderTip', label: '生成提示', component: 'Switch', bottomHelpMessage: '生成图片前先回复“正在生成”' },
   { field: 'renderScale', label: '渲染精度', component: 'InputNumber', required: true, bottomHelpMessage: '50~300，默认 100；数值越大图片越清晰，体积也越大', componentProps: { min: 50, max: 300, placeholder: '100' } },
   { field: 'forwardThreshold', label: '合并转发阈值', component: 'InputNumber', bottomHelpMessage: '图片或消息超过这个条数时改用合并转发', componentProps: { min: 1, max: 20, placeholder: '2' } },
@@ -26,6 +27,7 @@ const schemas = [
   { field: 'imageCache', label: '图片缓存', component: 'Switch', bottomHelpMessage: '开启后渲染好的图存到 data/ObservationPivot-Plugin/gs/Atlas/<分类>/<图鉴名>/（如 Atlas/角色/兹白/），再查直接发本地图，更快；数据不对时发 #图鉴清除图片缓存<名称> 重新生成。关闭不会删除已有缓存' },
   { field: 'imageCacheCron', label: '定时清理图片缓存', component: 'EasyCron', bottomHelpMessage: '用选择器选时间，默认每周三凌晨 4 点，保存后立即生效；留空不定时清理。注意：按周选时，选择器里「近十次执行时间」会显示成后一天（锅巴预览的已知问题），实际按你勾选的星期执行', componentProps: { placeholder: '0 4 ? * 4', hideSecond: true } },
   { field: 'render.quality', label: '图片质量', component: 'InputNumber', bottomHelpMessage: 'JPEG 质量 1~100', componentProps: { min: 1, max: 100, placeholder: '90' } },
+  { field: 'render.maxConcurrent', label: '最大同时出图数', component: 'InputNumber', bottomHelpMessage: '全局最多同时渲染几张图（1~4，默认 2）；超出或同一会话重复查询会提示稍后再试', componentProps: { min: 1, max: 4, placeholder: '2' } },
   { field: 'weapon.artDir', label: '武器立绘目录', component: 'Input', bottomHelpMessage: '喵喵插件的武器立绘目录（相对 Yunzai 根目录），找不到时用观测枢图标' },
   { field: 'weapon.skin', label: '武器卡配色', component: 'Select', bottomHelpMessage: '随机：每次出图随机挑一个；也可以固定成羊皮纸+暗金或快乐蓝白', componentProps: { options: [{ label: '随机', value: 'random' }, { label: '羊皮纸 + 暗金', value: 'parchment' }, { label: '快乐蓝白', value: 'azure' }] } },
   { field: 'character.skin', label: '角色卡配色', component: 'Select', bottomHelpMessage: '角色立绘卡（概览/天赋/命之座）的配色，规则同上', componentProps: { options: [{ label: '随机', value: 'random' }, { label: '羊皮纸 + 暗金', value: 'parchment' }, { label: '快乐蓝白', value: 'azure' }] } },
@@ -35,7 +37,8 @@ const schemas = [
   { field: 'monster.nanoka.enable', label: '原魔精确数值', component: 'Switch', bottomHelpMessage: '从 nanoka.cc 补原魔的精确 HP / 攻击 / 防御 / 元素精通和八项伤害抗性（观测枢只有「120.69w」「水抗较高」这类约数）。仅对「敌人」分类生效；拿不到时自动退回观测枢数据，不影响出图' },
   { field: 'api.timeout', label: '请求超时（毫秒）', component: 'InputNumber', componentProps: { min: 1000, max: 120000, placeholder: '15000' } },
   { field: 'api.indexTTL', label: '目录缓存（秒）', component: 'InputNumber', componentProps: { min: 600, placeholder: '21600' } },
-  { field: 'api.detailTTL', label: '详情缓存（秒）', component: 'InputNumber', componentProps: { min: 600, placeholder: '43200' } }
+  { field: 'api.detailTTL', label: '详情缓存（秒）', component: 'InputNumber', componentProps: { min: 600, placeholder: '43200' } },
+  { field: 'api.failCooldown', label: '失败冷却（秒）', component: 'InputNumber', bottomHelpMessage: '目录/详情拉取失败后多久内不再重试网络（期间用上次成功的数据）', componentProps: { min: 0, placeholder: '60' } }
 ]
 
 const fields = schemas.map(s => s.field).filter(Boolean)

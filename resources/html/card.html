@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-mode="{{mode || 'wide'}}"{{if skin}} data-skin="{{skin}}"{{/if}}>
+<html lang="zh-CN" data-mode="{{mode || 'wide'}}"{{if skin}} data-skin="{{skin}}"{{/if}}{{if rarity}} data-rarity="{{rarity}}"{{/if}}>
 <head>
 <meta charset="utf-8">
 <script>
@@ -128,6 +128,20 @@
   /* 蓝白主题：法阵盘上叠一层淡蓝徽章水印，避免盘面太空 */
   .plate-mark { display: none; }
   html[data-skin="azure"] .plate-mark { display: block; }
+
+  /* ── 星级主题色（r1~r5）：主色随条目星级切换，五个档位与游戏内品质色一致 ── */
+  :root {
+    --r1: #8D96A3; --r1-d: #5A6472;
+    --r2: #4F9C6D; --r2-d: #2E6B49;
+    --r3: #3F88C4; --r3-d: #235D8D;
+    --r4: #8E66C7; --r4-d: #5D3E92;
+    --r5: #C6923C; --r5-d: #86581B;
+  }
+  html[data-rarity="1"] { --brown: var(--r1-d); --rar: var(--r1); --rar-d: var(--r1-d); }
+  html[data-rarity="2"] { --brown: var(--r2-d); --rar: var(--r2); --rar-d: var(--r2-d); }
+  html[data-rarity="3"] { --brown: var(--r3-d); --rar: var(--r3); --rar-d: var(--r3-d); }
+  html[data-rarity="4"] { --brown: var(--r4-d); --rar: var(--r4); --rar-d: var(--r4-d); }
+  html[data-rarity="5"] { --brown: var(--r5-d); --rar: var(--r5); --rar-d: var(--r5-d); }
 
     * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; background: var(--bg); }
@@ -520,6 +534,7 @@
   .rich p { margin: 0; }
   .rich p + p { margin-top: 4px; }
   .rich b { color: var(--brown); font-weight: 700; }
+  .rich .hl { color: var(--rar-d, var(--brown)); font-weight: 700; }
   .rich ul, .rich ol { margin: 0; padding-left: 1.3em; }
   .rich img { max-width: 100%; height: auto; vertical-align: middle; }
   .row { display: flex; gap: 16px; padding: 8px 0; }
@@ -547,7 +562,7 @@
   /* 右侧：标题 / 星级 / 属性框 */
   .title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
   .title { margin: 4px 0 0; font-family: "HYWH", var(--sans); font-size: 40px; font-weight: 400; letter-spacing: 2px; line-height: 1.2; }
-  .brand { flex: none; margin-top: 10px; font-size: 22px; color: var(--brown); letter-spacing: 2px; opacity: .85; }
+  .brand { flex: none; margin-top: 8px; font-size: 12px; color: var(--rar-d, var(--brown)); letter-spacing: 1.5px; opacity: .85; }
   .meta { display: flex; align-items: center; gap: 22px; }
   .stars { flex: none; display: flex; gap: 6px; }
   .stars svg { width: 38px; height: 38px; filter: drop-shadow(0 2px 2px rgba(180, 120, 0, .25)); }
@@ -690,7 +705,7 @@
       <div class="crumb">
         <span class="type">{{kind}}</span>
         <span class="line"></span>
-        <span class="brand">观测枢</span>
+        <span class="brand">米游社观测枢 · 原神图鉴</span>
       </div>
       <div class="identity">
         <h1 class="title">{{name}}</h1>
@@ -711,7 +726,7 @@
           </div>
         </div>
         {{/if}}
-        <span class="brand">观测枢</span>
+        <span class="brand">米游社观测枢 · 原神图鉴</span>
       </div>
 
       {{if summary}}

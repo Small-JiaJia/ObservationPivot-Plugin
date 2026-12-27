@@ -3,10 +3,12 @@ import path from 'node:path'
 import { getConfig, dataRoot, ensureDir, pluginName } from '../model/config.js'
 import { ObcSource } from '../model/obc.js'
 import { matchEntry, listCategory, listItemType, itemTab, BAG_TABS, getAliases, getWeakAliases, getVersions, norm } from '../model/match.js'
-import { renderEntry, renderHelp, artifactPieceArt } from '../model/render.js'
+import { claimedByOthers } from '../model/dispatch.js'
+import { signatureWeapon } from '../model/signature.js'
+import { renderEntry, renderHelp, artifactPieceArt, acquireRenderSlot } from '../model/render.js'
 import { dishNames } from '../model/card.js'
 import { syncVersions, scheduleVersionSync, formatSyncResult } from '../model/versionSync.js'
-import { loadImages, saveImages, clearImages, scheduleImageClear } from '../model/imageCache.js'
+import { loadImages, saveImages, clearImages, scheduleImageClear, cacheEpoch } from '../model/imageCache.js'
 
 const GAME = 'gs'
 const source = new ObcSource(GAME)
@@ -106,7 +108,8 @@ function mayHit (q, index, plain) {
   const k = norm(q)
   if (!k) return false
   if (indexMaps(index).byTitle.has(k) || dishAliases(index).has(k)) return true
-  return getAliases(GAME).has(k) && !(plain && getWeakAliases(GAME).has(k))
+  if (getAliases(GAME).has(k) && !(plain && getWeakAliases(GAME).has(k))) return true
+  return !!signatureWeapon(k, index, getAliases(GAME))
 }
 
 /**
@@ -135,7 +138,9 @@ function isBareCandidate (raw) {
     bareCandidatesIndex = index
     bareCandidatesSig = sig
   }
-  return bareCandidates.has(k)
+  if (bareCandidates.has(k)) return true
+  // 「角色/别名+专武」是组合出来的查询，不在别名快照里，按需解析一次（内部有缓存）
+  return k.endsWith('专武') && !!signatureWeapon(k, index, getAliases(GAME))
 }
 
 /** Atlas 等插件自己的「图鉴」管理指令，不当作查询 */
@@ -150,6 +155,14 @@ function lookup (q, index, plain = false) {
   const res = matchEntry(q, index, { aliases, priority: game.categoryPriority || [] })
   const k = norm(q)
   if (res.type === 'hit' && res.via === 'alias' && dishes.has(k) && !user.has(k)) res.dish = dishes.get(k).name
+  if (res.type !== 'hit' && k.endsWith('专武')) {
+    // #火神专武 / #冰神专武 这类别名+专武：先解析出武器标题，再按名称命中条目
+    const sig = signatureWeapon(k, index, getAliases(GAME))
+    if (sig) {
+      const r2 = matchEntry(sig, index, { aliases, priority: game.categoryPriority || [] })
+      if (r2.type === 'hit') return r2
+    }
+  }
   return res
 }
 
@@ -161,6 +174,7 @@ const HELP_FALLBACK = [
   '【观测枢图鉴 · 原神】',
   '#护摩之杖图鉴 或 #图鉴护摩之杖：查询条目，角色（如 #刻晴图鉴）也支持',
   '护摩之杖、#护摩、苍白套：武器、圣遗物、食物、敌人、秘境可直接发名称或别名',
+  '#火神专武 / #胡桃专武：角色名或角色别名加“专武”查已知专武',
   '#苍白、月光图鉴：闲聊常用的简称要带 # 或“图鉴”',
   '#原石图鉴：道具和苹果、鸟蛋等常用名词只认这种写法',
   '#武器图鉴：分类总览；#五星武器图鉴 / #金色武器图鉴：该品质按版本分组列出',
@@ -395,6 +409,7 @@ export class ObcGenshin extends plugin {
   /** #名称图鉴 列分类 / 多条候选；不带 # 的 名称图鉴 只在命中条目时回复 */
   async querySuffix () {
     if (FOREIGN.test(this.e.msg)) return false
+    if (await claimedByOthers(this.e, this.e.msg)) return false
     const q = this.e.msg.replace(/^[#/]?(原神)?/, '').replace(/\s*图鉴$/, '')
     return /^[#/]/.test(this.e.msg) ? this.query(q, { loose: true }) : this.query(q, { bare: true, partial: true })
   }
@@ -410,6 +425,9 @@ export class ObcGenshin extends plugin {
     // 注意：这里只做「可能是」，真正的精确/别名判定仍在 query() 里，不改变 #精确命中 的行为。
     const hit = isBareCandidate(this.e.msg)
     if (!hit) return false
+
+    // 其它插件的业务规则明确命中（如 genshin 的 #原石 / #刻晴材料）时让行，名单见 yieldPlugins
+    if (await claimedByOthers(this.e, this.e.msg)) return false
 
     return this.query(this.e.msg.replace(/^[#/]/, ''), { bare: true, plain: !/^[#/]/.test(this.e.msg) })
   }
@@ -465,28 +483,39 @@ export class ObcGenshin extends plugin {
     const cached = force ? null : loadImages(GAME, entry, dish, label)
     if (cached) return send(cached)
 
-    let content
-    try {
-      content = await source.getDetail(entry.id, force)
-    } catch (err) {
-      logger.error(err)
-      return this.reply(`获取「${entry.title}」失败：${err.message}`)
-    }
-    if (entry.path.includes('食物')) source.recordDishes(entry.id, dishNames(content).filter(n => n !== entry.title))
+    // 出图并发保护：同一会话同一条目只允许一张在出，全局最多同时出 maxConcurrent 张，超出的直接提示
+    const session = this.e.isGroup ? `g:${this.e.group_id}` : `p:${this.e.user_id || this.e.sender?.user_id || ''}`
+    const slot = acquireRenderSlot(session, `${entry.id}:${dish || ''}`)
+    if (!slot.ok) return this.reply(getConfig().render?.busyText || '图鉴正在出图，请稍后再试')
+    // 记下开始渲染时的清理纪元：中途有人清空过缓存，本次结果就不写回，避免清完又被旧内容回填
+    const startEpoch = cacheEpoch(GAME)
 
-    let imgs
     try {
-      imgs = await renderEntry(GAME, entry, content, {
-        dish,
-        iconOf: iconResolver(await source.getIndex().catch(() => [])),
-        onStart: () => getConfig().renderTip && this.reply(`正在生成图鉴「${label}」，请稍候…`)
-      })
-    } catch (err) {
-      logger.error(err)
-      return this.reply(`「${label}」渲染失败：${err.message}`)
+      let content
+      try {
+        content = await source.getDetail(entry.id, force)
+      } catch (err) {
+        logger.error(err)
+        return this.reply(`获取「${entry.title}」失败：${err.message}`)
+      }
+      if (entry.path.includes('食物')) source.recordDishes(entry.id, dishNames(content).filter(n => n !== entry.title))
+
+      let imgs
+      try {
+        imgs = await renderEntry(GAME, entry, content, {
+          dish,
+          iconOf: iconResolver(await source.getIndex().catch(() => [])),
+          onStart: () => getConfig().renderTip && this.reply(`正在生成图鉴「${label}」，请稍候…`)
+        })
+      } catch (err) {
+        logger.error(err)
+        return this.reply(`「${label}」渲染失败：${err.message}`)
+      }
+      saveImages(GAME, entry, dish, label, imgs, { epoch: startEpoch })
+      return send(imgs)
+    } finally {
+      slot.release()
     }
-    saveImages(GAME, entry, dish, label, imgs)
-    return send(imgs)
   }
 
   /** 重新拉取目录，顺带同步一次版本表（genshin-db）；两边各自失败不互相影响 */

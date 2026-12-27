@@ -50,19 +50,35 @@ async function throttleGate () {
   if (wait > 0) await sleep(wait)
 }
 
-/** 被限流：间隔翻倍 + 熔断冷却。连续触发会叠乘，最多翻到 8 倍 */
-function noteRateLimited (signal, message) {
+/** 被限流：间隔翻倍 + 熔断冷却。连续触发会叠乘，最多翻到 8 倍；429 带 Retry-After 时尊重服务端给出的时间 */
+function noteRateLimited (signal, message, retryAfterMs = 0) {
   const now = Date.now()
   lastHit = now
   minGap = Math.min(minGap * 2, BASE_GAP * 8)
   // 熔断时长也随触发次数拉长：第一次 1 分钟，之后 2 / 4 / 8 分钟封顶
   const prev = breakUntil > now ? breakUntil - now : 0
-  const cool = Math.min(Math.max(60_000, prev * 2), 8 * 60_000)
+  const cool = Math.min(Math.max(60_000, prev * 2, Number(retryAfterMs) || 0), 10 * 60_000)
   breakUntil = now + cool
   okStreak = 0
   logger?.warn?.(`[${pluginName}] 观测枢接口触发限流（${signal}${message ? ' ' + message : ''}），` +
     `请求间隔调到 ${minGap}ms，暂停请求 ${Math.round(cool / 1000)} 秒。` +
+    (retryAfterMs ? `（Retry-After ${Math.round(retryAfterMs / 1000)}s）` : '') +
     '如果是首次启动批量补全特色料理，过一会会自动继续')
+}
+
+/** 解析 Retry-After：秒数或 HTTP 日期，返回毫秒；解析不了返回 0 */
+function parseRetryAfter (value) {
+  if (!value) return 0
+  const s = String(value).trim()
+  if (/^\d+$/.test(s)) return Number(s) * 1000
+  const t = Date.parse(s)
+  return Number.isFinite(t) ? Math.max(0, t - Date.now()) : 0
+}
+
+/** 失败冷却时长（秒），目录/详情远程拉取失败后在这段时间内直接用上次成功的数据，不再反复打接口 */
+function failCooldownMs () {
+  const n = Number(getConfig().api?.failCooldown)
+  return (Number.isFinite(n) && n >= 0 ? n : 60) * 1000
 }
 
 /** 一次成功：连续成功 20 次才把间隔降一档，慢慢回到基准值 */
@@ -153,6 +169,8 @@ export class ObcSource {
     this.indexFail = null
     /** 进行中的详情请求：id+force+bulk → Promise，用于合并同一条目的并发查询 */
     this.detailJobs = new Map()
+    /** 详情拉取失败后的冷却：id → { at, err }，期间直接用旧缓存或快速报错，不反复打接口 */
+    this.detailFail = new Map()
     this.onRefresh = null
     this.dishes = null
     this.dishJob = null
@@ -172,13 +190,24 @@ export class ObcSource {
    */
   async request (url, opts = {}) {
     const timeout = getConfig().api?.timeout || 15000
+    const apiCfg = getConfig().api || {}
+    const extraHeaders = apiCfg.headers && typeof apiCfg.headers === 'object' ? apiCfg.headers : {}
+    const credKeys = Object.keys(extraHeaders).filter(k => /^(cookie|authorization)$/i.test(k))
     // 官方前端请求 /hoyowiki/ 时会带这个头，目前不带也放行，先照着带上防以后校验
-    const headers = {
+    const baseHeaders = {
       'User-Agent': UA,
       Referer: 'https://baike.mihoyo.com/',
       Accept: 'application/json',
+      ...Object.fromEntries(Object.entries(extraHeaders).filter(([k]) => !credKeys.includes(k))),
       ...(/\/hoyowiki\//.test(url) ? { 'x-rpc-wiki_app': 'genshin' } : {})
     }
+    // 可选的登录凭据（api.cookie 或 headers 里的 Cookie/Authorization）；401/403 时自动去掉凭据降级为匿名重试一次
+    const authHeaders = {
+      ...(apiCfg.cookie ? { Cookie: String(apiCfg.cookie) } : {}),
+      ...Object.fromEntries(credKeys.map(k => [k, extraHeaders[k]]))
+    }
+    const hasCredential = Object.keys(authHeaders).length > 0
+    const headersWithAuth = () => ({ ...baseHeaders, ...authHeaders })
     // 熔断期内直接失败，不再往米游社打请求（宁可这一条查不到，也不把 IP 打死）。
     // 熔断对两类请求都生效 —— 已经被限流了，用户查询也不该继续打。
     const wait = breakerRemain()
@@ -195,12 +224,22 @@ export class ObcSource {
     }
 
     let lastErr
+    let anonymous = !hasCredential
     for (let i = 0; i < 2; i++) {
       try {
+        const headers = anonymous ? baseHeaders : headersWithAuth()
         const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) })
-        // 429 是明确的"请求过多"；503 也可能是风控挡板，一并当限流处理
+        // 带凭据被拒（过期/失效/风控）时去掉凭据匿名再试一次，避免用户配了 cookie 后整条链路直接失效
+        if ((res.status === 401 || res.status === 403) && !anonymous) {
+          logger?.warn?.(`[${pluginName}] 观测枢接口返回 HTTP ${res.status}，去掉登录凭据后以匿名身份重试`)
+          anonymous = true
+          try { await res.body?.cancel?.() } catch { /* 忽略 */ }
+          continue
+        }
+        // 429 是明确的"请求过多"；503 也可能是风控挡板，一并当限流处理，并尊重 Retry-After
         if (res.status === 429 || res.status === 503) {
-          noteRateLimited(res.status)
+          const retryAfter = parseRetryAfter(res.headers?.get?.('retry-after'))
+          noteRateLimited(res.status, '', retryAfter)
           throw new Error(`HTTP ${res.status}（已触发接口限流）`)
         }
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -235,7 +274,15 @@ export class ObcSource {
 
   writeCache (file, data) {
     ensureDir(path.dirname(file))
-    fs.writeFileSync(file, JSON.stringify(data))
+    const tmp = `${file}.tmp-${process.pid}`
+    try {
+      fs.writeFileSync(tmp, JSON.stringify(data))
+      fs.renameSync(tmp, file)
+    } catch (err) {
+      // Windows 下目标文件被占用时 rename 可能失败：退回直接写，至少不丢这次更新
+      try { fs.rmSync(tmp, { force: true }) } catch { /* 忽略 */ }
+      try { fs.writeFileSync(file, JSON.stringify(data)) } catch { throw err }
+    }
   }
 
   /**
@@ -276,11 +323,13 @@ export class ObcSource {
     if (n) logger.mark(`[${pluginName}] 已删除 ${n} 份不在目录里的详情/图片缓存（屏蔽的分类或已下架的条目）`)
   }
 
-  /** 目录：内存 → 磁盘缓存 → 接口；接口挂了就用旧缓存顶上；没有缓存时失败后 5 分钟内不再请求 */
+  /** 目录：内存 → 磁盘缓存 → 接口；接口挂了就用旧缓存/上次成功快照顶上，失败后冷却一段时间不再重试 */
   async getRawIndex (force = false) {
     const ttl = getConfig().api?.indexTTL ?? 21600
     if (!force && this.index && Date.now() - this.indexAt < ttl * 1000) return this.index
-    if (!force && !this.index && this.indexFail && Date.now() - this.indexFail.at < 300000) throw this.indexFail.err
+    // 刚失败过：冷却期内直接用内存里上次成功的目录，不再反复打接口
+    if (!force && this.index && this.indexFail && Date.now() - this.indexFail.at < failCooldownMs()) return this.index
+    if (!force && !this.index && this.indexFail && Date.now() - this.indexFail.at < failCooldownMs()) throw this.indexFail.err
     if (!this.indexJob) {
       this.indexJob = this.loadIndex(force, ttl).finally(() => { this.indexJob = null })
       return this.indexJob
@@ -328,13 +377,19 @@ export class ObcSource {
       this.onRefresh?.(entries)
       return entries
     } catch (err) {
-      if (!cache?.data?.length) {
-        this.indexFail = { at: Date.now(), err }
+      // 兜底顺序：磁盘里上次成功的目录 → 内存里上次成功的目录；都没有才把错误抛给用户
+      const fallback = cache?.data?.length ? cache.data : (this.index?.length ? this.index : null)
+      this.indexFail = { at: Date.now(), err }
+      if (!fallback) {
+        logger?.warn?.(`[${pluginName}] ${this.game?.name || this.key}目录拉取失败且没有可用缓存：${err.message}`)
         throw err
       }
-      logger.warn(`[${pluginName}] 目录拉取失败，先用本地缓存：${err.message}`)
-      this.setIndex(cache.data)
-      this.indexAt = Date.now() - Math.max(ttl - 600, 0) * 1000 // 10 分钟后再试
+      logger.warn(`[${pluginName}] 目录拉取失败，先用上次成功的目录：${err.message}`)
+      this.index = fallback
+      // 失败后不要在每条消息上都重新联网，冷却时间由 indexFail + failCooldown 控制
+      this.indexAt = Date.now()
+      // 手动强制刷新（#图鉴更新）要把失败明确报出来，不能假装更新成功
+      if (force) throw err
       return this.index
     }
   }
@@ -345,12 +400,19 @@ export class ObcSource {
     return entries
   }
 
-  /** 详情：磁盘缓存 → 接口（旧/新接口自动分流）；接口挂了就用旧缓存顶上 */
+  /** 详情：磁盘缓存 → 接口（旧/新接口自动分流）；接口挂了就用旧缓存顶上，失败后冷却一段时间不重试 */
   async getDetail (id, force = false, opts = {}) {
     const ttl = getConfig().api?.detailTTL ?? 43200
     const file = path.join(this.dir, 'detail', `${id}.json`)
     const cache = this.readCache(file, ttl)
     if (!force && cache?.fresh && cache.data?.ver === DETAIL_VERSION) return cache.data
+
+    // 刚拉取失败过：冷却期内有旧缓存发旧缓存，没有就直接报同一个错，避免每条查询都卡一次网络超时
+    const failed = this.detailFail.get(String(id))
+    if (!force && failed && Date.now() - failed.at < failCooldownMs()) {
+      if (cache?.data) return cache.data
+      throw failed.err
+    }
 
     // 同一条目并发请求合并：多个群同时查神里绫华时，以前会各自打一次接口。
     // 常规查询不走 bulk 节流，几个并发就是几个瞬时请求，很容易在热门条目上形成尖峰。
@@ -363,8 +425,11 @@ export class ObcSource {
       try {
         const content = { ...await this.fetchDetail(id, opts), ver: DETAIL_VERSION }
         this.writeCache(file, content)
+        this.detailFail.delete(String(id))
         return content
       } catch (err) {
+        this.detailFail.set(String(id), { at: Date.now(), err })
+        if (this.detailFail.size > 1000) this.detailFail.delete(this.detailFail.keys().next().value)
         if (!cache?.data) throw err
         logger.warn(`[${pluginName}] 详情 ${id} 拉取失败，先用本地缓存：${err.message}`)
         return cache.data
@@ -488,6 +553,8 @@ export class ObcSource {
 
   /** 清除详情缓存：传 id 只清该条目，否则全部清空 */
   clearDetails (id) {
+    if (id !== undefined) this.detailFail?.delete(String(id))
+    else this.detailFail?.clear()
     fs.rmSync(id ? path.join(this.dir, 'detail', `${id}.json`) : path.join(this.dir, 'detail'), { recursive: true, force: true })
   }
 }

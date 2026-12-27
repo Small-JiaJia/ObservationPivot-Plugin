@@ -1,5 +1,6 @@
 import { sanitizeHtml } from './sanitize.js'
 import { stripRaw } from './html.js'
+import { materialSeries } from './materials.js'
 
 const decode = s => String(s ?? '')
   .replace(/&amp;/g, '&')
@@ -128,12 +129,9 @@ export function matColumns (n = 0) {
   return n <= 6 ? n : 4
 }
 
-/** 按突破材料名称匹配秘境开放日，配置见 weapon.domainDays */
+/** 按突破材料名称匹配秘境开放日，配置见 weapon.domainDays（可选覆盖，内置表见 materials.js） */
 export function materialDays (mats = [], table = {}) {
-  for (const [days, series] of Object.entries(table || {})) {
-    if ((series || []).some(k => k && mats.some(m => m.name.includes(k)))) return days
-  }
-  return ''
+  return materialSeries(mats, table).days
 }
 
 /** 升级材料：取材料最多的一组（通常是 1 级那组全集，含魔矿 / 摩拉） */
