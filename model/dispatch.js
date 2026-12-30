@@ -11,6 +11,20 @@
 
 import { getConfig } from './config.js'
 
+/**
+ * 内建屏蔽：这几类消息不管内容是什么都不该被图鉴接管，写死在代码里而不是只放配置文件，
+ * 因为老用户的 config 里没有这些规则，升级后也读不到新加的默认项。
+ *  - 面板：miao 的面板 / 面板变换指令（#丝柯克面板 换千织专武），常以 专武 / 套 结尾，会被后缀规则误捕
+ *  - sl / napcat：协议端（NapCat / LLOneBot）自己的管理指令
+ */
+const BUILTIN_BLOCK = [/面板/, /^\s*#?sl\s*$/i, /napcat/i]
+
+/** 消息是否命中内建屏蔽；命中时入口直接返回 false 放行给其它插件 */
+export function isBlockedMessage (msg) {
+  const text = String(msg ?? '')
+  return !!text && BUILTIN_BLOCK.some(re => re.test(text))
+}
+
 const TTL = 60000
 const MAX = 500
 const resultCache = new Map()

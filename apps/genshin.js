@@ -3,7 +3,7 @@ import path from 'node:path'
 import { getConfig, dataRoot, ensureDir, pluginName } from '../model/config.js'
 import { ObcSource } from '../model/obc.js'
 import { matchEntry, listCategory, listItemType, itemTab, BAG_TABS, getAliases, getWeakAliases, getVersions, norm } from '../model/match.js'
-import { claimedByOthers } from '../model/dispatch.js'
+import { claimedByOthers, isBlockedMessage } from '../model/dispatch.js'
 import { signatureWeapon } from '../model/signature.js'
 import { renderEntry, renderHelp, artifactPieceArt, acquireRenderSlot } from '../model/render.js'
 import { dishNames } from '../model/card.js'
@@ -417,6 +417,8 @@ export class ObcGenshin extends plugin {
   async queryBare () {
     // e.msg 不是字符串时（比如纯图片/卡片消息），正则 test() 会把它当成字符串 "undefined"/"null" 误匹配上这条兜底规则
     if (typeof this.e.msg !== 'string') return false
+    // 内建屏蔽：面板 / 协议端指令不归图鉴管，直接放行
+    if (isBlockedMessage(this.e.msg)) return false
     if (!getConfig().bareMatch) return false
 
     // 零成本前置门：bare 消息必须先过一次内存快照，只有「可能是条目名/别名/料理名」才继续走 getIndex。

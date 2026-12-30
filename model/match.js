@@ -5,7 +5,9 @@ import { versionsFile } from './versionSync.js'
 
 export const norm = s => String(s ?? '')
   .normalize('NFKC')
-  .replace(/[\s#·・「」『』《》\u201c\u201d\u2018\u2019\-—_]/g, '')
+  // 六种间隔号（·・•‧⋅∙）一并去掉：同一名字在不同来源里会混用这几种写法
+  // （miao 的 丹恒•饮月 与标准名 丹恒·饮月、罪恶 ‧ 非必要处理型 等），不归一就互相搜不到
+  .replace(/[\s#·・•‧⋅∙「」『』《》\u201c\u201d\u2018\u2019\-—_]/g, '')
   .toLowerCase()
 
 const aliasCache = new Map()

@@ -205,7 +205,7 @@ function symbolKey (s) {
     .replace(/[●▪◇◆•∙·・]/g, '')
 }
 
-function matchName (idx, raw) {
+export function matchName (idx, raw) {
   const key = String(raw || '').trim()
   if (!key) return null
   if (idx[key]) return idx[key]
