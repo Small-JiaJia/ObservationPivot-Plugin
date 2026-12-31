@@ -16,7 +16,7 @@ import { normalizeCron, yearMatches } from './cron.js'
 
 const META = 'meta.json'
 const IMAGE_RE = /^\d+\.jpg$/
-const TEMP_RE = /^\.(?:tmp|old)-/
+const TEMP_RE = /^\.(?:tmp|old)-\d+-[a-z0-9]+-[0-9a-f]{6}$/
 const SAFE_ID_RE = /^[A-Za-z0-9_-]+$/
 
 const cacheRoot = game => path.join(dataRoot, game, 'Atlas')
@@ -39,21 +39,26 @@ function isOwnedDir (root, dir) {
   return rel.length > 0 && rel.length <= 2 && rel.every(isSafeDirName)
 }
 
-function isOwnedEntryDir (dir) {
+function ownedFiles (dir, meta = readMeta(dir)) {
+  if (!SAFE_ID_RE.test(String(meta?.id ?? '')) || !Number.isSafeInteger(meta.count) || meta.count < 1 || !meta.sig) return null
   let entries
   try {
+    if (!fs.lstatSync(dir).isDirectory()) return null
     entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
-    return false
+  } catch (err) {
+    if (err.code !== 'ENOENT') logger.warn(`[${pluginName}] 读取缓存目录失败：${err.message}`)
+    return null
   }
-  if (!entries.length) return false
-  let hasMeta = false
-  for (const e of entries) {
-    if (!e.isFile()) return false
-    if (e.name === META) hasMeta = true
-    else if (!IMAGE_RE.test(e.name)) return false
-  }
-  return hasMeta || entries.some(e => IMAGE_RE.test(e.name))
+  if (!entries.every(e => e.isFile() && (e.name === META || (IMAGE_RE.test(e.name) && Number.parseInt(e.name, 10) <= meta.count)))) return null
+  return entries.filter(e => e.name !== META).map(e => e.name).concat(META)
+}
+
+function removeEntry (dir) {
+  const files = ownedFiles(dir)
+  if (!files) return false
+  for (const file of files) fs.unlinkSync(path.join(dir, file))
+  removeEmptyDir(dir)
+  return true
 }
 
 const IMAGE_MAGIC = {
@@ -114,7 +119,8 @@ function detailVersion (game, id) {
     if (detailVerMemo.size > 2000) detailVerMemo.clear()
     detailVerMemo.set(file, { mtimeMs: st.mtimeMs, size: st.size, hash })
     return hash
-  } catch {
+  } catch (err) {
+    if (err.code !== 'ENOENT') logger.warn(`[${pluginName}] 读取详情指纹失败：${err.message}`)
     return ''
   }
 }
@@ -135,7 +141,8 @@ function signature (game, entry) {
 function readMeta (dir) {
   try {
     return JSON.parse(fs.readFileSync(path.join(dir, META), 'utf8'))
-  } catch {
+  } catch (err) {
+    if (err.code !== 'ENOENT') logger.warn(`[${pluginName}] 读取图片缓存元数据失败：${err.message}`)
     return null
   }
 }
@@ -163,7 +170,8 @@ function subDirs (dir) {
     return fs.readdirSync(dir, { withFileTypes: true })
       .filter(d => d.isDirectory() && !d.name.startsWith('.'))
       .map(d => path.join(dir, d.name))
-  } catch {
+  } catch (err) {
+    if (err.code !== 'ENOENT') logger.warn(`[${pluginName}] 枚举图片缓存失败：${err.message}`)
     return []
   }
 }
@@ -172,15 +180,18 @@ function sweepTemps (dir) {
   let entries = []
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true })
-  } catch {
+  } catch (err) {
+    if (err.code !== 'ENOENT') logger.warn(`[${pluginName}] 枚举临时缓存失败：${err.message}`)
     return
   }
   for (const e of entries) {
     if (!e.isDirectory() || !TEMP_RE.test(e.name)) continue
     const p = path.join(dir, e.name)
     try {
-      if (Date.now() - fs.statSync(p).mtimeMs > 10 * 60_000) fs.rmSync(p, { recursive: true, force: true })
-    } catch { /* 正在写入或已被清理，跳过 */ }
+      if (Date.now() - fs.statSync(p).mtimeMs > 10 * 60_000) removeEntry(p)
+    } catch (err) {
+      if (err.code !== 'ENOENT') logger.warn(`[${pluginName}] 清理临时缓存失败：${err.message}`)
+    }
   }
 }
 
@@ -192,9 +203,7 @@ function cleanLegacy (game) {
   const root = cacheRoot(game)
   for (const d of subDirs(root)) {
     if (!isOwnedDir(root, d)) continue
-    if (fs.existsSync(path.join(d, META)) && isOwnedEntryDir(d)) {
-      fs.rmSync(d, { recursive: true, force: true })
-    }
+    if (fs.existsSync(path.join(d, META))) removeEntry(d)
   }
 }
 
@@ -209,8 +218,7 @@ export function loadImages (game, entry, dish, label) {
   const sig = signature(game, entry)
   for (const dir of candidates(game, entry, label)) {
     const meta = readMeta(dir)
-    if (!sameKey(meta, entry, dish)) continue
-    if (meta.sig !== sig || !(meta.count > 0)) return null
+    if (!sameKey(meta, entry, dish) || meta.sig !== sig || !ownedFiles(dir, meta)) continue
     try {
       const bufs = []
       for (let i = 1; i <= meta.count; i++) {
@@ -220,10 +228,9 @@ export function loadImages (game, entry, dish, label) {
       }
       return bufs
     } catch (err) {
-      // 坏缓存清掉 meta，下次重新渲染后覆盖，避免每次查询都读到坏图
+      // 保留归属标记，重绘时只允许替换同一条目的缓存。
       logger?.warn?.(`[${pluginName}] 图片缓存无效「${label}」：${err.message}`)
-      try { fs.rmSync(path.join(dir, META), { force: true }) } catch { /* 忽略 */ }
-      return null
+      continue
     }
   }
   return null
@@ -242,13 +249,13 @@ export function saveImages (game, entry, dish, label, bufs, opts = {}) {
     return
   }
   const startEpoch = opts.epoch ?? epochOf(game)
+  if (startEpoch !== epochOf(game)) return
   let tmpDir = ''
   try {
-    const [primary, alt] = candidates(game, entry, label)
-    const meta = readMeta(primary)
-    const dir = !meta || sameKey(meta, entry, dish) ? primary : alt
-    const root = cacheRoot(game)
-    if (!isOwnedDir(root, dir)) return
+    const dirs = candidates(game, entry, label)
+    const dir = dirs.find(d => sameKey(readMeta(d), entry, dish) && ownedFiles(d)) ||
+      dirs.find(d => !fs.existsSync(d))
+    if (!dir) throw new Error('缓存目录已被占用，保留原文件')
     const parent = path.dirname(dir)
     fs.mkdirSync(parent, { recursive: true })
     sweepTemps(parent)
@@ -273,6 +280,7 @@ export function saveImages (game, entry, dish, label, bufs, opts = {}) {
     }
 
     if (fs.existsSync(dir)) {
+      if (!ownedFiles(dir) || !sameKey(readMeta(dir), entry, dish)) throw new Error('目录内容已变化，放弃覆盖')
       const backup = path.join(parent, `.old-${process.pid}-${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`)
       fs.renameSync(dir, backup)
       try {
@@ -282,7 +290,7 @@ export function saveImages (game, entry, dish, label, bufs, opts = {}) {
         throw err
       }
       tmpDir = ''
-      fs.rmSync(backup, { recursive: true, force: true })
+      removeEntry(backup)
     } else {
       fs.renameSync(tmpDir, dir)
       tmpDir = ''
@@ -300,6 +308,7 @@ let clearJob = null
  * 手写的 Linux 风格 5 段（分 时 日 月 周）/ 6 段（秒 分 时 日 月 周）也照样能用
  */
 export async function scheduleImageClear (game) {
+  const gen = ++scheduleImageClear.gen
   const raw = String(getConfig().imageCacheCron ?? '').trim()
   const parsed = normalizeCron(raw)
   if (!parsed) {
@@ -317,7 +326,7 @@ export async function scheduleImageClear (game) {
     logger.warn(`[${pluginName}] 找不到 node-schedule，图片缓存定时清理不生效：${err.message}`)
     return
   }
-  const gen = ++scheduleImageClear.gen
+  if (gen !== scheduleImageClear.gen) return
   clearJob?.cancel()
   clearJob = null
   const job = schedule.scheduleJob(parsed.cron, () => {
@@ -336,6 +345,18 @@ scheduleImageClear.gen = 0
 
 /** 删掉不在目录里的条目的图片（excludeCategories 新屏蔽的分类、观测枢下架的条目）；返回删掉的文件夹数 */
 export function pruneImages (game, keepIds) {
+  return removeImages(game, id => !keepIds.has(id))
+}
+
+function removeEmptyDir (dir) {
+  try {
+    fs.rmdirSync(dir)
+  } catch (err) {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(err.code)) logger.warn(`[${pluginName}] 清理空目录失败：${err.message}`)
+  }
+}
+
+function removeImages (game, matches) {
   cleanLegacy(game)
   bumpEpoch(game)
   const root = cacheRoot(game)
@@ -344,42 +365,18 @@ export function pruneImages (game, keepIds) {
     if (!isOwnedDir(root, c)) continue
     sweepTemps(c)
     for (const d of subDirs(c)) {
-      if (!isOwnedDir(root, d) || !isOwnedEntryDir(d)) continue
+      if (!isOwnedDir(root, d)) continue
       const id = readMeta(d)?.id
-      if (id === undefined || keepIds.has(String(id))) continue
-      fs.rmSync(d, { recursive: true, force: true })
-      n++
+      if (id == null || !matches(String(id))) continue
+      if (removeEntry(d)) n++
     }
-    if (!subDirs(c).length) fs.rmSync(c, { recursive: true, force: true })
+    removeEmptyDir(c)
   }
+  removeEmptyDir(root)
   return n
 }
 
 /** 清图片缓存：传 id 只清这个条目（食物连同它名下的特色料理），否则全部清空；返回清掉的文件夹数 */
 export function clearImages (game, id) {
-  cleanLegacy(game)
-  bumpEpoch(game)
-  const root = cacheRoot(game)
-  if (id === undefined) {
-    let n = 0
-    for (const c of subDirs(root)) {
-      if (!isOwnedDir(root, c)) continue
-      n += subDirs(c).filter(d => isOwnedDir(root, d) && isOwnedEntryDir(d)).length
-    }
-    fs.rmSync(root, { recursive: true, force: true })
-    return n
-  }
-  let n = 0
-  for (const c of subDirs(root)) {
-    if (!isOwnedDir(root, c)) continue
-    sweepTemps(c)
-    for (const d of subDirs(c)) {
-      if (!isOwnedDir(root, d) || !isOwnedEntryDir(d)) continue
-      if (String(readMeta(d)?.id) !== String(id)) continue
-      fs.rmSync(d, { recursive: true, force: true })
-      n++
-    }
-    if (!subDirs(c).length) fs.rmSync(c, { recursive: true, force: true })
-  }
-  return n
+  return removeImages(game, key => id === undefined || key === String(id))
 }

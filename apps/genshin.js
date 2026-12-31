@@ -23,6 +23,10 @@ source.onRefresh = prefetchDishes
 const prefetchTimer = setTimeout(prefetchDishes, 15000)
 prefetchTimer.unref?.()
 
+// 文件时间戳检查留在后台；闲聊只查内存，显式查询仍会即时刷新别名。
+const aliasTimer = setInterval(() => getAliases(GAME), 2000)
+aliasTimer.unref?.()
+
 /** 每天后台自动从 genshin-db 同步一次武器/圣遗物/食物的上线版本；启动后也会先跑一次，日志打到控制台 */
 const stopVersionSync = scheduleVersionSync(GAME)
 
@@ -32,6 +36,7 @@ scheduleImageClear(GAME)
 /** 进程退出时释放启动时注册的后台定时器（正常退出下是兜底，热重载时才有实际意义） */
 process.once('exit', () => {
   clearTimeout(prefetchTimer)
+  clearInterval(aliasTimer)
   stopVersionSync?.()
 })
 
@@ -133,14 +138,14 @@ function isBareCandidate (raw) {
   if (!bareCandidates || bareCandidatesIndex !== index || bareCandidatesSig !== sig) {
     const set = new Set(index.map(e => norm(e.title)))
     for (const name of Object.keys(d.names)) set.add(norm(name))
-    for (const alias of getAliases(GAME).keys()) set.add(alias)
     bareCandidates = set
     bareCandidatesIndex = index
     bareCandidatesSig = sig
   }
-  if (bareCandidates.has(k)) return true
+  const aliases = getAliases(GAME, { snapshot: true })
+  if (bareCandidates.has(k) || aliases.has(k)) return true
   // 「角色/别名+专武」是组合出来的查询，不在别名快照里，按需解析一次（内部有缓存）
-  return k.endsWith('专武') && !!signatureWeapon(k, index, getAliases(GAME))
+  return k.endsWith('专武') && !!signatureWeapon(k, index, aliases)
 }
 
 /** Atlas 等插件自己的「图鉴」管理指令，不当作查询 */
@@ -411,7 +416,7 @@ export class ObcGenshin extends plugin {
     if (FOREIGN.test(this.e.msg)) return false
     if (await claimedByOthers(this.e, this.e.msg)) return false
     const q = this.e.msg.replace(/^[#/]?(原神)?/, '').replace(/\s*图鉴$/, '')
-    return /^[#/]/.test(this.e.msg) ? this.query(q, { loose: true }) : this.query(q, { bare: true, partial: true })
+    return /^[#/]/.test(this.e.msg) ? this.query(q) : this.query(q, { bare: true, partial: true })
   }
 
   async queryBare () {
@@ -425,17 +430,17 @@ export class ObcGenshin extends plugin {
     // 快照跟着目录数组对象走（WeakMap），目录刷新后自然重建；不在快照里就直接放行给后续插件，
     // 冷启动/目录过期时「好的」「在吗」这类短消息不会再同步等一次 7MB 目录读取或网络拉取。
     // 注意：这里只做「可能是」，真正的精确/别名判定仍在 query() 里，不改变 #精确命中 的行为。
-    const hit = isBareCandidate(this.e.msg)
-    if (!hit) return false
+    const q = this.e.msg.replace(/^[#/]/, '')
+    if (!isBareCandidate(q)) return false
 
     // 其它插件的业务规则明确命中（如 genshin 的 #原石 / #刻晴材料）时让行，名单见 yieldPlugins
     if (await claimedByOthers(this.e, this.e.msg)) return false
 
-    return this.query(this.e.msg.replace(/^[#/]/, ''), { bare: true, plain: !/^[#/]/.test(this.e.msg) })
+    return this.query(q, { bare: true, plain: !/^[#/]/.test(this.e.msg) })
   }
 
-  /** bare：只在命中条目时回复（partial 允许名称的一部分）；loose：没命中时放行。两者都不提示“没找到”；plain：不认弱别名 */
-  async query (q, { bare = false, loose = false, partial = false, plain = false } = {}) {
+  /** bare：只在命中条目时回复（partial 允许名称的一部分）；plain：不认弱别名 */
+  async query (q, { bare = false, partial = false, plain = false } = {}) {
     q = String(q).trim()
     if (!q || q.length > 30) return false
 
@@ -466,13 +471,7 @@ export class ObcGenshin extends plugin {
       if (res.list.length === 1) return this.sendEntry(res.list[0])
       return this.reply(`「${q}」对应多个条目，写完整一点：\n${res.list.map(x => x.title).join('、')}`)
     }
-    if (loose) return false
-    const skip = skipSet()
-    res.suggest = res.suggest.filter(e => !skipped(e, skip))
-    if (res.suggest.length) {
-      return this.reply(`没找到「${q}」，你要找的是不是：${res.suggest.map(x => x.title).join('、')}`)
-    }
-    return this.reply(`没找到「${q}」。发送 #图鉴分类 可以看有哪些分类`)
+    return false
   }
 
   async sendEntry (entry, force = false, dish = '') {
@@ -500,12 +499,19 @@ export class ObcGenshin extends plugin {
         logger.error(err)
         return this.reply(`获取「${entry.title}」失败：${err.message}`)
       }
-      if (entry.path.includes('食物')) source.recordDishes(entry.id, dishNames(content).filter(n => n !== entry.title))
+      if (entry.path.includes('食物') && cacheEpoch(GAME) === startEpoch) {
+        try {
+          source.recordDishes(entry.id, dishNames(content).filter(n => n !== entry.title))
+        } catch (err) {
+          logger.warn(`[${pluginName}] 特色料理索引更新失败「${label}」：${err.message}`)
+        }
+      }
 
       let imgs
       try {
         imgs = await renderEntry(GAME, entry, content, {
           dish,
+          epoch: startEpoch,
           iconOf: iconResolver(await source.getIndex().catch(() => [])),
           onStart: () => getConfig().renderTip && this.reply(`正在生成图鉴「${label}」，请稍候…`)
         })

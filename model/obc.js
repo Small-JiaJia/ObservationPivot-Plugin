@@ -15,7 +15,7 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
  * 一旦被判定为爬虫，轻则 retcode 报错、重则 IP 进小黑屋（几小时到几天），
  * 而观测枢本身没给公开配额说明，所以这里按"宁可慢，不要被封"设计：
  *
- *   · throttleGate：所有请求串行排队，相邻两次之间至少间隔 minGap，天然限制峰值速率
+ *   · throttleGate：批量请求每次发送前排队，相邻两次之间至少间隔 minGap
  *   · noteRateLimited：见到 429 / 限流 retcode 就翻倍拉大 minGap（自适应退避），
  *     并开启熔断窗口，期间所有请求直接失败，不再继续打
  *   · noteSuccess：连续成功后慢慢把 minGap 降回去，但不低于初始值
@@ -167,7 +167,7 @@ export class ObcSource {
     this.indexJob = null
     this.indexForceJob = null
     this.indexFail = null
-    /** 进行中的详情请求：id+force+bulk → Promise，用于合并同一条目的并发查询 */
+    /** 进行中的详情请求：清理时移除任务，旧任务失去落盘资格。 */
     this.detailJobs = new Map()
     /** 详情拉取失败后的冷却：id → { at, err }，期间直接用旧缓存或快速报错，不反复打接口 */
     this.detailFail = new Map()
@@ -210,22 +210,20 @@ export class ObcSource {
     const headersWithAuth = () => ({ ...baseHeaders, ...authHeaders })
     // 熔断期内直接失败，不再往米游社打请求（宁可这一条查不到，也不把 IP 打死）。
     // 熔断对两类请求都生效 —— 已经被限流了，用户查询也不该继续打。
-    const wait = breakerRemain()
-    if (wait > 0) throw new Error(`接口熔断中，${Math.ceil(wait / 1000)} 秒后再试`)
-    // 节流排队只针对批量预取：用户查一次通常只有 1~2 个请求，
-    // 再排队 400ms 纯属给正常查询添堵
-    if (opts.bulk) {
-      await throttleGate()
-      // 排队等待期间可能已经有别的请求踩到限流并开启熔断 ——
-      // 这些请求早就拿到了自己的发送时隙，睡醒后必须重新检查一次，
-      // 否则会在熔断期内照样发出去，等于熔断对排队中的请求完全失效
-      const wait2 = breakerRemain()
-      if (wait2 > 0) throw new Error(`接口熔断中，${Math.ceil(wait2 / 1000)} 秒后再试`)
+    const checkBreaker = () => {
+      const wait = breakerRemain()
+      if (wait > 0) throw new Error(`接口熔断中，${Math.ceil(wait / 1000)} 秒后再试`)
     }
 
     let lastErr
     let anonymous = !hasCredential
     for (let i = 0; i < 2; i++) {
+      // 重试和匿名降级也是实际请求，等待时隙期间可能有其它请求触发熔断。
+      checkBreaker()
+      if (opts.bulk) {
+        await throttleGate()
+        checkBreaker()
+      }
       try {
         const headers = anonymous ? baseHeaders : headersWithAuth()
         const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) })
@@ -267,7 +265,8 @@ export class ObcSource {
     try {
       const age = Date.now() - fs.statSync(file).mtimeMs
       return { data: JSON.parse(fs.readFileSync(file, 'utf8')), fresh: age < ttlSec * 1000 }
-    } catch {
+    } catch (err) {
+      if (err.code !== 'ENOENT') logger.warn(`[${pluginName}] 读取缓存失败 ${file}：${err.message}`)
       return null
     }
   }
@@ -306,11 +305,12 @@ export class ObcSource {
   /** 删掉目录里已经没有的条目的详情缓存和图片缓存（被屏蔽的分类、观测枢下架的条目） */
   prune (entries) {
     const keep = new Set(entries.map(e => String(e.id)))
+    this.invalidateDetails(id => !keep.has(id))
     let n = 0
     const dir = path.join(this.dir, 'detail')
     try {
       for (const f of fs.readdirSync(dir)) {
-        if (!f.endsWith('.json') || keep.has(f.slice(0, -5))) continue
+        if (!/^\d+\.json$/.test(f) || keep.has(f.slice(0, -5))) continue
         fs.rmSync(path.join(dir, f), { force: true })
         n++
       }
@@ -326,7 +326,7 @@ export class ObcSource {
   /** 目录：内存 → 磁盘缓存 → 接口；接口挂了就用旧缓存/上次成功快照顶上，失败后冷却一段时间不再重试 */
   async getRawIndex (force = false) {
     const ttl = getConfig().api?.indexTTL ?? 21600
-    if (!force && this.index && Date.now() - this.indexAt < ttl * 1000) return this.index
+    if (!force && !this.indexFail && this.index && Date.now() - this.indexAt < ttl * 1000) return this.index
     // 刚失败过：冷却期内直接用内存里上次成功的目录，不再反复打接口
     if (!force && this.index && this.indexFail && Date.now() - this.indexFail.at < failCooldownMs()) return this.index
     if (!force && !this.index && this.indexFail && Date.now() - this.indexFail.at < failCooldownMs()) throw this.indexFail.err
@@ -363,7 +363,7 @@ export class ObcSource {
         cache.data = kept
       }
     }
-    if (!force && cache?.fresh && cache.data?.length) return this.setIndex(cache.data)
+    if (!force && !this.indexFail && cache?.fresh && cache.data?.length) return this.setIndex(cache.data)
     try {
       const { base, appSn, channelId, name } = this.game
       const data = await this.request(`${base}/home/content/list?app_sn=${appSn}&channel_id=${channelId}`)
@@ -386,8 +386,6 @@ export class ObcSource {
       }
       logger.warn(`[${pluginName}] 目录拉取失败，先用上次成功的目录：${err.message}`)
       this.index = fallback
-      // 失败后不要在每条消息上都重新联网，冷却时间由 indexFail + failCooldown 控制
-      this.indexAt = Date.now()
       // 手动强制刷新（#图鉴更新）要把失败明确报出来，不能假装更新成功
       if (force) throw err
       return this.index
@@ -405,12 +403,15 @@ export class ObcSource {
     const ttl = getConfig().api?.detailTTL ?? 43200
     const file = path.join(this.dir, 'detail', `${id}.json`)
     const cache = this.readCache(file, ttl)
-    if (!force && cache?.fresh && cache.data?.ver === DETAIL_VERSION) return cache.data
+    if (!force && cache?.fresh && cache.data?.ver === DETAIL_VERSION) {
+      opts.onCacheHit?.()
+      return cache.data
+    }
 
     // 刚拉取失败过：冷却期内有旧缓存发旧缓存，没有就直接报同一个错，避免每条查询都卡一次网络超时
     const failed = this.detailFail.get(String(id))
     if (!force && failed && Date.now() - failed.at < failCooldownMs()) {
-      if (cache?.data) return cache.data
+      if (!opts.bulk && cache?.data) return cache.data
       throw failed.err
     }
 
@@ -419,24 +420,29 @@ export class ObcSource {
     // 键里带上 force 和 bulk —— 强制刷新要拿新数据，不能搭普通请求的车。
     const key = `${id}:${force ? 1 : 0}:${opts.bulk ? 1 : 0}`
     const running = this.detailJobs.get(key)
-    if (running) return running
+    if (running) return running.promise
 
-    const job = (async () => {
+    const job = { id: String(id) }
+    this.detailJobs.set(key, job)
+    const current = () => this.detailJobs.get(key) === job
+    job.promise = (async () => {
       try {
         const content = { ...await this.fetchDetail(id, opts), ver: DETAIL_VERSION }
+        if (!current()) return content
         this.writeCache(file, content)
         this.detailFail.delete(String(id))
         return content
       } catch (err) {
+        if (!current()) throw err
         this.detailFail.set(String(id), { at: Date.now(), err })
         if (this.detailFail.size > 1000) this.detailFail.delete(this.detailFail.keys().next().value)
-        if (!cache?.data) throw err
+        // 批量任务必须看见失败和熔断，不能把旧数据计作新抓成功。
+        if (opts.bulk || !cache?.data) throw err
         logger.warn(`[${pluginName}] 详情 ${id} 拉取失败，先用本地缓存：${err.message}`)
         return cache.data
       }
-    })().finally(() => this.detailJobs.delete(key))
-    this.detailJobs.set(key, job)
-    return job
+    })().finally(() => { if (current()) this.detailJobs.delete(key) })
+    return job.promise
   }
 
   /**
@@ -507,9 +513,11 @@ export class ObcSource {
 
   recordDishes (id, names) {
     const d = this.loadDishes()
-    d.done.add(String(id))
-    for (const n of names) d.names[n] = String(id)
-    this.writeCache(path.join(this.dir, 'dishes.json'), { done: [...d.done], names: d.names })
+    const done = new Set(d.done).add(String(id))
+    const next = { ...d.names }
+    for (const n of names) next[n] = String(id)
+    this.writeCache(path.join(this.dir, 'dishes.json'), { done: [...done], names: next })
+    this.dishes = { done, names: next }
   }
 
   /** 后台逐条抓取「会产出特色料理」且还没记录过的食物，补全特色料理索引 */
@@ -538,7 +546,7 @@ export class ObcSource {
             ok++
           } catch (err) {
             // 熔断期间会连续失败，此时没必要每条都刷屏，降为 debug
-            const quiet = /熔断中/.test(err.message)
+            const quiet = isRateLimited(err)
             if (!quiet) logger.warn(`[${pluginName}] 特色料理索引跳过 ${e.title}：${err.message}`)
             // 熔断说明已经打到风控线上了，整轮预取直接停，等下次刷新索引再来
             if (quiet) { halted = true; return }
@@ -551,10 +559,26 @@ export class ObcSource {
     return this.dishJob
   }
 
+  invalidateDetails (matches) {
+    for (const [key, job] of this.detailJobs) if (matches(job.id)) this.detailJobs.delete(key)
+    for (const id of this.detailFail.keys()) if (matches(id)) this.detailFail.delete(id)
+  }
+
   /** 清除详情缓存：传 id 只清该条目，否则全部清空 */
   clearDetails (id) {
-    if (id !== undefined) this.detailFail?.delete(String(id))
-    else this.detailFail?.clear()
-    fs.rmSync(id ? path.join(this.dir, 'detail', `${id}.json`) : path.join(this.dir, 'detail'), { recursive: true, force: true })
+    this.invalidateDetails(key => id === undefined || key === String(id))
+    const dir = path.join(this.dir, 'detail')
+    try {
+      const files = id === undefined ? fs.readdirSync(dir) : [`${id}.json`]
+      for (const file of files) {
+        if (/^\d+\.json$/.test(file)) fs.rmSync(path.join(dir, file), { force: true })
+      }
+    } catch (err) {
+      if (err.code !== 'ENOENT') throw err
+    }
   }
+}
+
+export function isRateLimited (err) {
+  return breakerRemain() > 0 || /熔断中/.test(err?.message)
 }

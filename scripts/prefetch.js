@@ -32,7 +32,7 @@ global.logger = global.logger || {
   mark: () => {}
 }
 
-const { ObcSource } = await import('../model/obc.js')
+const { ObcSource, isRateLimited } = await import('../model/obc.js')
 const source = new ObcSource('gs')
 
 async function main () {
@@ -53,19 +53,18 @@ async function main () {
   for (const [i, entry] of list.entries()) {
     const started = Date.now()
     try {
-      const before = Date.now()
+      let cached = false
       // 必须带 bulk：走数据源的全局节流（串行排队 + 被限流时自动退避/熔断）。
       // 以前这里不传 opts，等于绕过了整套限速保护，只靠下面那句 120ms 硬等待，
       // 比正常请求的基准间隔还激进 —— 批量抓几百条时很容易把接口打急。
-      await source.getDetail(entry.id, force, { bulk: true })
-      // getDetail 命中缓存时几乎不耗时，用这个粗略区分「新抓」和「跳过」
-      if (!force && Date.now() - before < 50) skip++
+      await source.getDetail(entry.id, force, { bulk: true, onCacheHit: () => { cached = true } })
+      if (cached) skip++
       else ok++
     } catch (err) {
       fail++
       failed.push({ id: entry.id, title: entry.title, err: err.message })
       // 熔断说明已经打到风控线上了，继续跑只会刷一屏失败，直接停
-      if (/熔断中/.test(err.message)) {
+      if (isRateLimited(err)) {
         console.log('\n接口已进入冷却，脚本提前结束。稍后重新运行会从断点继续（已抓的都有缓存）。')
         break
       }
@@ -86,7 +85,7 @@ async function main () {
   }
 }
 
-main().catch(err => {
+await main().catch(err => {
   console.error('中止：', err.message)
-  process.exit(1)
+  process.exitCode = 1
 })

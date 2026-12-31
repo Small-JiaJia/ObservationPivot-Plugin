@@ -128,7 +128,7 @@ export async function claimedByOthers (e, text) {
   if (!msg) return false
 
   const session = e?.isGroup ? `g:${e.group_id}` : `p:${e?.user_id || e?.sender?.user_id || ''}`
-  const key = `${session}:${e?.isMaster ? 1 : 0}:${msg}`
+  const key = JSON.stringify([session, !!e?.isMaster, msg, String(e?.original_msg ?? ''), e?.message_type, e?.sub_type, allow])
   const hit = resultCache.get(key)
   if (hit && Date.now() - hit.at < TTL) return hit.value
 
@@ -154,7 +154,7 @@ export async function claimedByOthers (e, text) {
     }
   } catch (err) {
     // 宿主接口变化时退回“不让行”，功能不中断，日志里留一条线索
-    logger?.debug?.(`[ObservationPivot-Plugin] 让行判断失败：${err.message}`)
+    logger?.warn?.(`[ObservationPivot-Plugin] 让行判断失败：${err.message}`)
   }
 
   resultCache.set(key, { at: Date.now(), value })

@@ -13,7 +13,8 @@ export const norm = s => String(s ?? '')
 const aliasCache = new Map()
 
 /** 别名表：resources/alias/<game>.yaml（自带）+ config/alias/<game>.yaml（你自己加的）；以 # 开头的是弱别名 */
-export function getAliases (game) {
+export function getAliases (game, { snapshot = false } = {}) {
+  if (snapshot && aliasCache.has(game)) return aliasCache.get(game).map
   return loadAliases(game).map
 }
 
@@ -178,6 +179,12 @@ export function matchEntry (query, index, { aliases = new Map(), priority = [] }
     // byTitle 里的是缓存数组，排序前先复制一份，别把缓存顺序改掉
     const hits = byTitle.get(norm(target))
     if (hits?.length) return { type: 'hit', entry: [...hits].sort(byRank)[0], via: 'alias' }
+    // 目录没有单独的「旅行者」角色，别名只展开元素形态，不混入同前缀的道具。
+    if (target === '旅行者') {
+      const forms = uniqueByTitle(index.filter(e => e.path.includes('角色') && /^旅行者[风岩雷草水火冰]$/.test(normTitle(e))))
+      if (forms.length === 1) return { type: 'hit', entry: forms[0], via: 'alias' }
+      if (forms.length) return { type: 'multi', list: forms }
+    }
   }
 
   const exact = byTitle.get(q)

@@ -11,9 +11,9 @@ data/
 # 本地工作记录
 .workbuddy/
 
-# 暂时排除：本地文档、测试与协作约定（2026-12-30；tests/ 已包含 tests/.test-tmp/）
+# 本地文档、协作约定与测试临时产物
 docs/
-tests/
+tests/.test-tmp/
 AGENTS.md
 
 # 系统/编辑器杂项

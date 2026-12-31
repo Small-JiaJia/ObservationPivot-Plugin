@@ -296,10 +296,9 @@ function paginateSections (sections, limit = PAGE_LIMIT) {
  * 通用长图的整页 HTML。在 JS 里直接拼，模板那边只留一个 <%=# pageHtml %> 占位：
  * art-template 处理多层嵌套的 each/if 时经常解析出错，拼字符串反而最稳
  */
-function buildPagesHtml (pages, { title, summary, icon, tags, time }) {
-  return pages.map(p => {
-    const head = p.first
-      ? `<header class="head" style="--accent: ${esc(tags.accent || '#C9A66B')}">
+function buildPageHtml (p, total, { title, summary, icon, tags, time }) {
+  const head = p.first
+    ? `<header class="head" style="--accent: ${esc(tags.accent || '#C9A66B')}">
       <div class="frame"><i></i><i></i><i></i><i></i></div>
       ${icon ? `<img class="icon" src="${esc(icon)}" referrerpolicy="no-referrer">` : ''}
       <div>
@@ -313,18 +312,17 @@ function buildPagesHtml (pages, { title, summary, icon, tags, time }) {
       </div>
     </header>
     ${summary ? `<div class="summary">${summary}</div>` : ''}`
-      : `<div class="page-head"><b>${esc(title)}</b><span>${p.no} / ${pages.length}</span></div>`
-    return `<div class="page" data-page="${p.no}">
+    : `<div class="page-head"><b>${esc(title)}</b><span>${p.no} / ${total}</span></div>`
+  return `<div class="page" data-page="${p.no}">
     ${head}
 
     <main class="sections"></main>
 
     <footer class="foot">
       <span>数据来源：米游社观测枢，内容版权归米哈游所有</span>
-      <span>${pages.length > 1 ? `${p.no} / ${pages.length} 页 · ` : ''}${esc(time)}</span>
+      <span>${total > 1 ? `${p.no} / ${total} 页 · ` : ''}${esc(time)}</span>
     </footer>
   </div>`
-  }).join('\n')
 }
 
 /** 渲染器可能返回 Buffer、Buffer 数组、segment 或 base64，统一成 Buffer 数组 */
@@ -624,7 +622,7 @@ async function doRender (gameKey, entry, view, r, tplFile = TPL, opts = {}) {
  * 原来放在解析、排版、量高之后，等走到那里两边重活都干完了，等于没去重。
  */
 export async function renderEntry (gameKey, entry, content, opts = {}) {
-  const key = `${gameKey}:${entry.id}:${opts.dish || ''}`
+  const key = `${gameKey}:${entry.id}:${opts.epoch ?? 0}:${opts.dish || ''}`
   const running = inflight.get(key)
   if (running) return running
   const job = renderEntryNow(gameKey, entry, content, opts).finally(() => inflight.delete(key))
@@ -632,8 +630,7 @@ export async function renderEntry (gameKey, entry, content, opts = {}) {
   return job
 }
 
-async function renderEntryNow (gameKey, entry, content, { onStart, dish, iconOf } = {}) {
-  const cfg = getConfig()
+async function cardView (entry, content, cfg, { dish, iconOf }) {
   const r = cfg.render || {}
   const weapon = entry.path.includes('武器') ? extractWeapon(content) : null
   const character = !weapon && entry.path.includes('角色') ? extractCharacter(content) : null
@@ -806,7 +803,21 @@ async function renderEntryNow (gameKey, entry, content, { onStart, dish, iconOf 
       entryId: entry.id
     }
     Object.assign(view, await layoutCard(entry, view, r))
-  } else {
+  } else return null
+  return { view, tplFile }
+}
+
+async function renderEntryNow (gameKey, entry, content, opts) {
+  const cfg = getConfig()
+  const r = cfg.render || {}
+  let prepared
+  try {
+    prepared = await cardView(entry, content, cfg, opts)
+  } catch (err) {
+    logger.warn(`[${pluginName}] 卡片解析失败「${entry.title}」，回退观测枢正文：${err.message}`)
+  }
+  let { view, tplFile = TPL } = prepared || {}
+  if (!view) {
     const sections = pickSections(content, r)
     if (!sections.length) throw new Error('这个条目没有可显示的正文')
     const icon = [entry.icon, content.icon].find(u => typeof u === 'string' && /^https?:\/\//.test(u)) || ''
@@ -814,19 +825,10 @@ async function renderEntryNow (gameKey, entry, content, { onStart, dish, iconOf 
     const title = content.title || entry.title
     const summary = typeof content.summary === 'string' ? content.summary.trim() : ''
     const tags = headerTags(entry.tags)
-    const timeText = new Date().toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' })
     view = {
       title,
       pages,
-      // 分页后的每一页都拍平到一个数组里，模板只写一层 each，避开嵌套循环
-      // 正文塞在 <script type="text/plain"> 里，</script 必须打断，否则会提前闭合标签
-      sections: pages.flatMap(p => p.sections.map(sec => ({
-        name: sec.name,
-        kind: sec.kind || '',
-        page: p.no,
-        html: String(sec.html || '').replace(/<\/(script)/gi, '<\\/$1')
-      }))),
-      pageHtml: buildPagesHtml(pages, { title, summary, icon, tags, time: timeText }),
+      summary, icon, tags,
       pageCount: pages.length,
       rarity: tags.stars ? String(Math.min(5, Math.max(1, tags.stars))) : '',
       entryId: entry.id
@@ -835,14 +837,24 @@ async function renderEntryNow (gameKey, entry, content, { onStart, dish, iconOf 
 
   view.time = new Date().toLocaleString('zh-CN', { hour12: false, timeZone: 'Asia/Shanghai' })
 
-  onStart?.()
+  opts.onStart?.()
   const bufs = []
-  // 角色卡的 pages 是页名数组，通用长图的 pages 是页块对象；两种都逐页渲染
-  const pageList = view.pages ? view.pages.map(p => (typeof p === 'string' ? p : p.no)) : null
+  // 角色卡用页名，竖版卡片用 part，通用长图用 no。
+  const pageList = view.pages
   if (pageList) {
     // 分页逐张排队渲染，不一次占住渲染器太久
-    for (const [i, page] of pageList.entries()) {
+    for (const [i, item] of pageList.entries()) {
+      const page = typeof item === 'string' ? item : item.part ?? item.no
       const pv = { ...view, page, pageNo: i + 1, pageCount: pageList.length }
+      if (tplFile === CTPL) pv.pages = [item]
+      if (tplFile === TPL) {
+        pv.pages = [item]
+        pv.pageHtml = buildPageHtml(item, pageList.length, view)
+        // 正文嵌入 script[type=text/plain]，避免提前闭合。
+        pv.sections = item.sections.map(sec => ({
+          ...sec, page, html: String(sec.html || '').replace(/<\/(script)/gi, '<\\/$1')
+        }))
+      }
       bufs.push(...await enqueue(() => doRender(gameKey, { ...entry, id: `${entry.id}_${page}`, title: `${entry.title}·${i + 1}` }, pv, r, tplFile)))
     }
   } else {

@@ -68,8 +68,11 @@ async function loadCategoryOnce (dir) {
   const out = {}
   for (const [key, version] of Object.entries(ver)) {
     const name = idx.namemap?.[key]
-    if (name && version) out[name] = String(version)
+    if (typeof name !== 'string' || !name.trim()) continue
+    if (typeof version !== 'string' && typeof version !== 'number') continue
+    if (String(version).trim()) out[name] = String(version)
   }
+  if (!Object.keys(out).length) throw new Error('版本表为空或名称索引无法对齐')
   return out
 }
 
@@ -189,8 +192,13 @@ async function doSyncVersions (game) {
   // 原子写：先写临时文件再 rename，避免同步中途崩溃/手动同步撞上定时同步时留下半截 yaml
   ensureDir(path.dirname(file))
   const tmp = `${file}.${process.pid}.tmp`
-  fs.writeFileSync(tmp, next)
-  fs.renameSync(tmp, file)
+  try {
+    fs.writeFileSync(tmp, next)
+    fs.renameSync(tmp, file)
+  } catch (err) {
+    fs.rmSync(tmp, { force: true })
+    throw err
+  }
   return { changed: true, added, totalAdded, failed }
 }
 
